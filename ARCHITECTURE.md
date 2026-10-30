@@ -1,6 +1,6 @@
 # Personal Assistant Agent — Architecture
 
-**Status:** Draft for review · **Covers:** Phase 1 only (not yet built) · **Source of truth:** [PRD.md](PRD.md) · **Last updated:** 2026-10-10
+**Status:** Phase 1 built (M0–M15); M17 (Notes inbox, daily plan reminder) designed, not built: see §13 · **Source of truth:** [PRD.md](PRD.md) · **Last updated:** 2026-10-30
 
 Requirement IDs (FR-x, S-x) refer to PRD.md.
 
@@ -167,7 +167,7 @@ The current time is passed in the system prompt, not via a tool.
 | `secrets/google_oauth_client.json` | Google OAuth client secret file (S-10). Never committed. | Me (one-time setup) |
 | `.run.lock` | `fcntl` lock so runs, task write commands and `state rebuild` can't overlap | Startup guard, task write commands, `state rebuild` |
 
-- **Reminder key** = `source_type:source_id:fire_at` (FR-15). Each reminder's notes field also carries a marker `[pa:<kind>:<key>]` (`kind` is `default` or `extra`), so `assistant state rebuild` can rebuild `state.json` from "Agent Reminders" alone (§6.5).
+- **Reminder key** = `source_type:source_id:fire_at` (FR-15). *(M17: no marker in the notes; §13.3.)* Each reminder's notes field also carries a marker `[pa:<kind>:<key>]` (`kind` is `default` or `extra`), so `assistant state rebuild` can rebuild `state.json` from "Agent Reminders" alone (§6.5).
 - **Google OAuth token:** macOS Keychain via `keyring` (S-10), never in `data/`.
 - **Permissions:** `data/` and its subfolders are created `700`, every file `600` (atomic writes keep the mode). `doctor` warns if anything is looser (S-10).
 - **Agent SDK session history (S-16):** off. Every session runs with `--no-session-persistence`; verified in M7 (2026-10-16) that a real session leaves no transcript under `~/.claude/projects/`.
@@ -181,7 +181,7 @@ The current time is passed in the system prompt, not via a tool.
    - Also load `state.json`. If it's invalid (FR-23a), copy it to `backups/state-invalid-<time>.json` (once per distinct bad file), set `reminders_blocked` with reason "state invalid", and add it to `brief.data_gaps`. `state.json` isn't written this run (so `last_runs` isn't updated either). Nothing is rebuilt automatically.
    - If `state.json` is missing and "Agent Reminders" already holds items with a `[pa:]` marker, do the same (reason "state missing", no copy to back up). If the list holds no marked items, start with empty state. If the list can't be read, a missing `state.json` also blocks writes and isn't written.
 3. **Agent session (`run`):** Claude calls `get_preferences`, `get_tasks`, `get_calendar_events` (today…+7), `get_default_reminders`, `find_free_time` (today), then `submit_daily_plan` with the brief text (summary, focus, any data gaps code can't see) and any extra reminders. Code fills the brief's lists from the same snapshot: schedule (events overlapping today, all-day first), due today (deadline today and not yet passed), overdue (a date before today, or a time already passed), and free time (`find_free_time` for today). Code also adds every data gap it knows about, with the fix: calendar missing, a skipped calendar, unreadable tasks, blocked Reminders or invalid/missing state.
-4. **Build the plan (planner):**
+4. **Build the plan (planner):** *(M17 replaces this step: §13.4)*
    - **Defaults (code):** compute from preferences and the data snapshot: meetings 1 h before; tasks on the morning of the due day and 1 h before the deadline; birthdays at 20:00 the evening before; plus the brief item (`source_type: brief`) at today's brief time, or now + 1 min on a later manual run. Right before a brief item is written, its time is checked against the real clock: if it's less than 1 minute ahead (a slow run, e.g. one spread over dark wakes), it moves to the first whole minute at least 1 minute ahead (then out of quiet hours), so the Reminders alert, and the iPhone alert, always fires (M15). Marked `kind: default`. A default whose time has already passed is skipped (the brief covers the item), e.g. a 09:00 meeting at the 08:00 run.
    - **Extras (AI):** drop any with `fire_at` in the past or beyond the 7-day window, unknown `source_id`s, ones at or after their own event start or deadline, or duplicates of a default. Keep at most `max_per_item` per source item (FR-18). Marked `kind: extra`. The `reason` isn't written to Reminders; the notes hold only the marker.
    - **Quiet hours (all reminders):** a reminder inside quiet hours moves to the end of quiet hours if that's still before its event or deadline; otherwise to just before quiet hours start (PRD §8). If that time has already passed (e.g. a manual run at 23:00 for a 06:30 event), the reminder is skipped.
@@ -274,6 +274,8 @@ Plain code only, no AI. Same validation, backup and atomic write path. `tasks de
 - **Logging:** every task command writes a run log with flow `tasks.list`/`tasks.done`/`tasks.edit`/`tasks.delete`: task IDs, edited field names, counts and error codes only (S-13).
 
 ### 6.5 State rebuild (`state rebuild`)
+
+*M17 replaces this with a restore from backup (§13.3).*
 Plain code only, no AI. Run only by me, never automatically (FR-23a).
 
 1. Take the run lock.
@@ -410,3 +412,82 @@ To stop the agent and remove its access, follow the kill-switch steps in SECURIT
 | Scheduling | `launchd` user LaunchAgent |
 | Step limits | `add` 6 · `ask` 10 · `run` 15 |
 | Supply chain / secrets (dev only) | `uv.lock` pinning, `pip-audit`, `gitleaks` |
+
+## 13. M17: Notes inbox and daily plan reminder (designed, not built)
+
+Implements PRD §12 (FR-27–FR-45, S-21–S-24), with the PRD §12.7 decisions of 2026-10-30.
+
+### 13.1 New and changed components
+
+| Component | What it is | Responsibility |
+|---|---|---|
+| **Notes client** (new) | `integrations/notes.py`: one fixed read-only AppleScript, `osascript` with argv (S-18, S-21) | Returns `{status, notes: [{note_id, kind: inbox\|task, lines: [{index, text, style}]}]}` for the inbox note and Task notes only. `status` is `ok`, `access_denied`, `missing`, `not_unique` or `error`. Reads `plaintext` and `id` of notes matched inside Notes with `whose name is <arg>` and `whose name begins with <prefix>`, then applies the Q1 word rule in Python; skips *Recently Deleted*. `style` (`heading` when the line is a Notes title/heading/bold line in the HTML body, else `plain`) is a hint for Claude. No other note's text is ever returned. |
+| **Inbox importer** (new) | `inbox.py`, plain Python | Line keys (FR-31), new vs known vs removed lines, the mass-removal guard (Q2), urgent and "by <time>" parsing (FR-33), validating Claude's line results (S-24), writing imported tasks and completing removed ones through the task store. |
+| **Plan builder** (new) | `plan.py`, plain Python (replaces the default-reminder part of `planner.py`) | Builds the Today's Plan title and notes (FR-38, FR-39), the timed reminders (FR-40) and the urgent re-check reminders (FR-41). Quiet hours and the reconciler are reused from `planner.py`. |
+| **Planner / reconciler** (changed) | `planner.py` | Defaults and extras removed. Reconciles plan, timed and urgent reminders by key; the one-time cleanup of old-rule reminders (FR-44). |
+| **Reminders client** (changed) | `integrations/reminders.py` | Same fixed scripts; notes now hold the multi-line plan text (newlines kept, control characters removed). No `[pa:]` marker is written. |
+| **Scheduler** (changed) | second LaunchAgent `com.assistant.checks` | Runs `assistant check urgent` at each `reminders.urgent_checks` time. Same plist rules as `com.assistant.daily` (fixed PATH, no other environment, `Umask` 077, stderr to `data/logs/launchd.err`). `schedule install/uninstall` handle both; `doctor` checks both. |
+| **CLI** (changed) | | New: `check urgent` (no Claude), `inbox accept-removals` (Q2), `state rebuild [--fresh]` (restore from backup, FR-45). `doctor` adds a Notes line (access, inbox note found and unique, Task notes count, pending mass removal) and a count of untracked `[pa:]` items left in the list (FR-44). |
+
+### 13.2 Tools (changes to §3)
+
+| Tool | Flows | Change |
+|---|---|---|
+| `get_inbox` (new) | run | `{}` → `{available: bool, error?: str, lines: [{line_id, note: inbox\|task, block_heading?: str, text, style, new: bool}]}`. Read-only, from the run's snapshot. `line_id` is assigned by code for this session (`l-001`, …); the line key is never shown. Known lines are included (with `new: false`) only as context for headings. |
+| `submit_daily_plan` (changed) | run | `extra_reminders` removed. New `inbox: [{line_id, kind: task\|heading\|not_task, title?, category?}]`, one entry per new line. Checked in the handler (S-24): `line_id` from this session and `new`, each at most once; `category` is a preferences category (incl. `other`) or the line's own cleaned block heading (colon removed, first letter capitalised); `title` passes the wording check (every word of the title is in the line, or within edit distance 2 of a word in it; no digits or times that aren't in the line). One retry for the whole submit (FR-25); after that, lines with no valid entry are imported by code as written. |
+| `get_default_reminders` | run | Removed (no default reminders for Claude to avoid duplicating). |
+
+Step limit for `run` stays 15 (one more read tool). `ask` and `add` are unchanged; they see imported tasks through `get_tasks`.
+
+### 13.3 State (changes to §5)
+
+- `tasks.json`: Task gains `source: cli | notes` (default `cli`) and `urgent: bool` (default `false`). Old files still load.
+- `state.json` (`schema_version` 2): adds `inbox: {line_key → {task_id, note_id, first_seen: date}}`, `pending_removals: [line_key]` (Q2) and `urgent_checks: {date → [time]}` (which checks ran). Reminder entries keep `{reminder_id, title, fire_at, source_type, source_id, kind, content_hash}`; `source_type` is now `plan`, `timed`, `urgent` or `birthday`, and `content_hash` covers title, time **and notes**. Version 1 files are migrated on load (cleanup in FR-44 runs once, then version 2 is written).
+- **Line key:** `sha256(note_id + "\n" + normalized_text + "\n" + occurrence)`, hex. Normalized: lowercase, spaces collapsed, leading `-`, `*`, `•`, `[ ]`, `[x]` removed. Hashes only; no note text in `state.json`.
+- **Reminder keys:** `plan:<date>`, `timed:<source_id>:<fire_at>`, `urgent:<task_id>:<date>:<check time>`.
+- **No markers:** reminder notes are clean text. Ownership is `state.json` only (FR-43).
+- **Backups:** each `state.json` write first copies the current file to `backups/state-<time>.json` (keep last 20). `state rebuild` lists the newest valid backup, drops reminder IDs no longer in the list, shows counts, and asks `Restore? [y/N]`. `--fresh` asks `Start empty state? Existing items will never be touched. [y/N]`.
+
+### 13.4 Daily run (changes to §6.1)
+
+1. Guard, preflight Reminders, `state.json` load: unchanged. **New preflight:** read the notes (Notes client). Not `ok` → `notes_unavailable` with the reason, added to `brief.data_gaps`; no import and no completions this run (FR-35).
+2. **Removed lines (code, before Claude):** known keys missing from this read. If the guard trips (≥ 3 and more than half of open Notes tasks), they go to `pending_removals` and the brief says so; otherwise their tasks are completed (FR-11a) and their reminders dropped from the plan.
+3. **Agent session (`run`):** `get_preferences`, `get_tasks`, `get_calendar_events`, `get_inbox`, `find_free_time`, then `submit_daily_plan` with the brief text and the `inbox` results.
+4. **Import (code):** validate the inbox results; build each task (title, category, case-insensitive match to preferences, `source: notes`, `urgent` and deadline from FR-33 on the **raw** line text, priority `high` if urgent else default); write `tasks.json` once (backup, atomic); add line keys to `state.inbox`. Lines classed as heading or not a task are recorded too, so they aren't sent again.
+5. **Plan (code):** from the snapshot after import: today's plan reminder at brief time (or now + 1 min on a later manual run, then the M15 not-in-the-past rule), its title (FR-38) and notes (FR-39); a timed reminder 2 h before each timed item today (FR-40); birthday reminders at 20:00 the evening before for the 7-day window, as in Phase 1 (FR-40a); quiet hours on all. Birthdays come from FR-3 detection, today only.
+6. **Reconcile and write:** as §6.1 steps 5–6. On the first version-2 run, every future reminder tracked from the old rules (`meeting`, `task`, `extra`, old `brief` keys) is deleted (FR-44). `birthday` reminders keep their keys; the reconciler updates their notes to clean text (no marker). Dry run prints the import, the plan and the diff and writes nothing.
+
+### 13.5 Urgent re-check (`check urgent`, new)
+
+Plain code only: no Claude session and no calendar. The startup guard still runs as for every command (one guard path), including the billing check.
+
+1. Take the run lock. Exit quietly if this check time already ran today (`state.urgent_checks`), or if the next check time or quiet hours have started (late start after sleep).
+2. Preflight Reminders and read the notes. Either blocked → log, record nothing, exit (the next check tries again).
+3. Removed lines: as §13.4 step 2 (with the guard).
+4. For each open task with `urgent: true` and `source: notes` whose line is still present (and each `source: cli` urgent task still open): create `Urgent: <title>` at now + 1 min (quiet hours apply). Write `state.json`, log counts. No brief, no notification beyond the reminder itself.
+
+New lines are **not** imported here (that needs Claude, Q14).
+
+### 13.6 Permission boundaries (additions to §7)
+
+| Layer | Mechanism | Enforces |
+|---|---|---|
+| **Read-only Notes** | One fixed script in `integrations/notes.py`, inputs as argv, `whose` filters inside Notes. A codebase test: `application "Notes"` appears only in that module, and its script contains none of `make`, `delete`, `move`, `duplicate`, `save`, `close`, `open`, `activate` (whole words), and every `set` assigns a plain local variable (`set <name> to …`), never a property (`set body …`, `set name of …`). | S-21 |
+| **Notes text to Claude** | Only through `get_inbox` in the `run` flow; not in `add` or `ask`. | S-23 |
+| **Line results** | `submit_daily_plan` handler checks (§13.2). Deadlines, urgency and priority are set by code from the raw line. | S-24 |
+
+### 13.7 Failure paths (additions to §8)
+
+| Failure | Detected by | Behaviour |
+|---|---|---|
+| Notes access denied / inbox note missing / not unique / read error (FR-35) | Notes client status | No import, no completions. Run continues, ends `partial`. Reason in the brief's data gaps and in `doctor`, with the fix (System Settings → Privacy & Security → Automation → allow Notes / create the note / rename the duplicate). Re-checks log and skip. |
+| Many lines vanish at once (Q2) | Inbox importer guard | Nothing completed; listed in `pending_removals`; brief and `doctor` say so; `inbox accept-removals` completes them. |
+| A locked (password-protected) inbox note | Notes returns no plain text | Treated as read error. |
+| Claude's line results invalid after one retry | `submit_daily_plan` handler | The brief is kept; invalid lines are imported by code as written (category: the cleaned heading, or `other`). Logged with field paths only. |
+| Re-check misses its time (Mac asleep) | launchd runs it at wake | Runs once if before the next check time and quiet hours; otherwise skipped and logged. |
+
+### 13.8 Folder plan and setup (additions to §9 and §11)
+
+- New files: `src/assistant/integrations/notes.py`, `src/assistant/inbox.py`, `src/assistant/plan.py`, `launchd/com.assistant.checks.plist.template`, `tests/fakes/notes.py` (fake Notes client reading fixture text), `evals/fixtures/notes_*/`, `evals/cases/inbox/`.
+- Setup: create the "Agent Inbox" note (first line "Agent Inbox") in iCloud Notes; allow Automation → Notes when macOS asks (Terminal first, then the launchd job on its first run); run `assistant schedule install` again (installs both jobs); `doctor`.
+- Kill switch (SECURITY §8) adds: `schedule uninstall` removes both jobs; revoke Automation → Notes in System Settings.

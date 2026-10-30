@@ -1,6 +1,6 @@
 # Personal Assistant Agent — Product Requirements Document
 
-**Status:** Draft for review · **Phase:** 1 (not yet built) · **Last updated:** 2026-10-10
+**Status:** Phase 1 built (M0–M15); Phase 2 M17 (Notes inbox, daily plan reminder) designed, not built (§12) · **Last updated:** 2026-10-30
 
 ---
 
@@ -37,6 +37,8 @@ One person (me): a single user on a single Mac, with Google Calendar, the Apple 
 | U6 | See what's slipping | "What is overdue?" |
 | U7 | Check whether something fits | "Do I have time for a 2-hour task today?" |
 | U8 | Trigger a run on demand while testing | `run now` |
+| U9 | Jot tasks in Apple Notes on any device, and have them picked up (M17, §12) | "LinkedIn post by 7 pm" in the "Agent Inbox" note → a timed task |
+| U10 | Get one plan reminder each morning instead of many small ones (M17, §12) | "Today's Plan - Mon 2 Nov - LinkedIn post by 7 pm" |
 
 ## 5. Phase 1 scope
 
@@ -110,12 +112,15 @@ One person (me): a single user on a single Mac, with Google Calendar, the Apple 
 - **FR-14** Each run:
   1. Loads preferences, tasks and calendar events.
   2. Produces a **morning brief** (structured: summary, today's schedule, due today, overdue, suggested focus, free time blocks). It is printed, saved to `briefs/YYYY-MM-DD.md`, added to "Agent Reminders" as an item at the brief time from preferences, and shown as a **macOS notification** (via `osascript`) with a neutral summary only, e.g. "Morning brief ready: 3 meetings, 2 tasks due", with no titles or details (S-15). The full brief is in the file. Saved briefs older than 30 days are deleted automatically.
+  *(M17: steps 3–4 and the brief item are replaced by the daily plan reminder, FR-38–FR-44; the brief file and notification stay.)*
   3. Builds a **reminder plan**: code computes the default-rule reminders deterministically from preferences, and the AI adds extra reminders as structured output: a list of `{title, fire_at, source_type, source_id, reason}`.
   4. Code validates the extras (future times only, within the 7-day window, per-item cap), applies quiet hours to all reminders, and creates the reminders.
 - **FR-15** **Idempotent:** running twice doesn't create duplicates. Code keeps a local state file mapping `source_id + fire_at` to the created reminder ID, and updates or removes agent-created reminders when the source event or task changes or is completed.
 - **FR-16** The agent only ever updates or deletes reminders that it created itself (tracked in the state file) and that are in "Agent Reminders".
 
 ### 7.5 Reminder planning
+*M17 replaces FR-17 and FR-18 with the daily plan reminder (§12.3): no more per-meeting, per-task or extra reminders; the birthday reminder stays (FR-40a).*
+
 - **FR-17** Default rules come from preferences (§8) and are applied by plain code, so the same inputs always give the same default reminders. The AI may add extra reminders for important items (e.g. an interview also gets a reminder the day before), each with a one-line `reason`.
 - **FR-18** A per-item cap on extra reminders (from preferences) prevents reminder spam.
 
@@ -127,7 +132,7 @@ One person (me): a single user on a single Mac, with Google Calendar, the Apple 
 ### 7.7 Failure handling
 - **FR-22** If Calendar is unreachable or auth has expired, the run continues with tasks only, and the brief clearly says calendar data is missing. Existing meeting and birthday reminders are kept, not removed (missing data doesn't mean the events were cancelled). Likewise, if `tasks.json` can't be read, the brief says task data is missing and existing task reminders are kept.
 - **FR-23** If Reminders access is denied, the "Agent Reminders" list is missing, the list isn't in an allowed account (S-14), or more than one list has that name, the agent skips all reminder writes with a clear message. The brief is still written, and the reason appears in the brief and in `doctor`. It does not create or move the list or touch any other list. (The list is created once by me during setup.)
-- **FR-23a** If `state.json` is invalid (it fails schema validation, S-17), the agent handles it like FR-23: it skips all reminder writes, keeps a copy of the bad file in `backups/`, still writes the brief, and shows the reason in the brief and in `doctor`. It never repairs or rebuilds the state on its own. `assistant state rebuild` rebuilds `state.json` from the `[pa:<kind>:<key>]` markers in "Agent Reminders", only when I run it and confirm. If `state.json` is missing: when "Agent Reminders" already holds reminders with a `[pa:]` marker, the run is handled the same way (no reminder writes, the brief suggests `assistant state rebuild`); when the list holds none, the run starts with empty state.
+- **FR-23a** If `state.json` is invalid (it fails schema validation, S-17), the agent handles it like FR-23: it skips all reminder writes, keeps a copy of the bad file in `backups/`, still writes the brief, and shows the reason in the brief and in `doctor`. It never repairs or rebuilds the state on its own. `assistant state rebuild` rebuilds `state.json` from the `[pa:<kind>:<key>]` markers in "Agent Reminders", only when I run it and confirm. *(M17 drops the markers; rebuild changes to FR-45.)* If `state.json` is missing: when "Agent Reminders" already holds reminders with a `[pa:]` marker, the run is handled the same way (no reminder writes, the brief suggests `assistant state rebuild`); when the list holds none, the run starts with empty state.
 - **FR-24** If Claude subscription usage is unavailable or exhausted, the run stops with a clear error (see §9, Rule 2). Plain-code steps that don't need AI still run: the run is logged as failed, and a scheduled run also shows a macOS notification naming the failure type (there is no terminal to see it).
 - **FR-25** Malformed AI output is retried once with the validation error, then the step fails cleanly. Nothing invalid is written.
 - **FR-26** Every run writes a local log: start/end, steps, tool calls, reminders created/updated/removed, and errors. Logs hold actions, IDs, statuses and errors only (S-13), and log files older than 30 days are deleted automatically.
@@ -164,6 +169,8 @@ quiet_hours:                       # no reminders fire in this window
   start: "22:00"
   end: "07:00"
 ```
+
+*M17 changes this file: see §12.4.*
 
 **Quiet-hours rule:** a reminder that would fire during quiet hours moves to the end of quiet hours if that is still before its event or deadline; otherwise it moves to just before quiet hours start.
 
@@ -248,12 +255,129 @@ Future phases are **planned, not built.**
 - Learn from what I snooze, complete or ignore to tune reminder timing
 - Detect conflicts and overload ("you have 6 hours of tasks and 2 free hours")
 - Suggest time blocks for tasks in free slots (shown as suggestions only; calendar stays read-only)
-- Quicker capture (e.g. a macOS shortcut or a Reminders inbox the agent reads)
+- Quicker capture: **an Apple Notes inbox, designed as M17 (§12)**
 - Recurring tasks
 - An end-of-day review
-- Cleaner reminder notes: a short readable line first, then a compact `[pa:]` marker on the last line (e.g. `[pa:d:brief:2026-10-21:202610210815]`); `state rebuild` reads both formats (proposed and deferred in M15)
+- ~~Cleaner reminder notes with a compact `[pa:]` marker~~: superseded by M17, which removes markers from the notes entirely (FR-43, FR-45)
 
 **Phase 3: more approved tools, each with its own permissions**
 - Email (e.g. read-only Gmail to spot deadlines and action items), with its own minimum scope and permission checks
 - Plant care (watering schedules per plant, with reminders)
 - Each new tool gets its own scoped credentials, an allowlist entry, safety tests, and an explicit approval step before it's turned on
+
+## 12. Phase 2 · M17: Notes inbox and daily plan reminder
+
+**Status:** designed 2026-10-30, not built. Once M17 is built, this section wins where it differs from §1–§10; the requirements it replaces are marked in place. The questions in §12.7 were decided on 2026-10-30.
+
+### 12.1 Why
+
+- **Capture:** I'm faster jotting a line in Apple Notes (iPhone, Mac, Apple Watch) than running `add`.
+- **Reminders:** Phase 1 sets one reminder per meeting, two per task, one per birthday, plus extras. One morning plan with a few timed nudges is easier to act on. The birthday reminder stays.
+
+### 12.2 Notes inbox (read-only)
+
+- **FR-27 Inbox note.** One note in Apple Notes, named in preferences (`notes_inbox.note_name`, default **"Agent Inbox"**), synced to all my devices. Notes uses a note's first line as its name, so that first line is the note's title, not a task. Exactly one note may have that name (not counting *Recently Deleted*); none or two or more → FR-35.
+- **FR-28 Task notes.** Also read every note whose first line starts with the word **"Task"** (`notes_inbox.task_note_prefix`), e.g. a new note created on Apple Watch, which can't edit an existing note. The rest of that first line after "Task" is a task, and each further line is a task. Notes in *Recently Deleted* are ignored. Deleting a whole Task note = all its tasks done.
+- **FR-29 Read-only.** The agent only reads these notes. It never creates, edits, moves or deletes a note, and there is no Notes write code anywhere (S-21).
+- **FR-30 Lines.** I write freely: single lines, blocks under a heading ("buy", "on watch:"), blank lines, typos. Each non-empty line that isn't a heading is one task. **A line present = task open. A line removed = task done:** code moves the task to `completed_tasks.json` (FR-11a) and deletes its future reminders.
+- **FR-31 Line tracking.** Code identifies a line by a key: a hash of its normalized text (lowercase, spaces collapsed, leading bullets, dashes and checkbox marks removed), the note it's in, and an occurrence number for identical lines. `state.json` maps line key → task ID. It stores hashes, never note text. A line moved to another block keeps its task. A line whose text is edited counts as the old line removed (done) and a new line added (§12.7 Q3).
+- **FR-32 Import (Claude, once a day).** In the morning run, code sends Claude the inbox and Task notes as lines, each marked new or already imported. For each **new** line Claude returns one of: a **heading**, **not a task** (e.g. a stray word), or a **task** with:
+  - a **title** in my wording with light cleanup only (typos, capitalisation, extra spaces); nothing added, nothing reworded
+  - a **category** (decided 2026-10-30, Q6):
+    - line under a heading: the preferences category the heading obviously means ("buy" → shopping); otherwise the heading itself is the category, its own group ("on watch:" → "On watch", colon removed, first letter capitalised)
+    - line with no heading: a preferences category only when obvious (anything job-related, e.g. "Indeed" → job); otherwise `other`, shown as **Others**
+
+  Claude never sets a deadline, priority or urgency. Code validates every result (S-24); a new line Claude leaves out or gets wrong after the one retry is imported by code with its own text as the title, and as category the cleaned heading if it's under one, otherwise `other`.
+- **FR-33 Urgent and timed (plain code).** Read by code from the line's own text, not by Claude:
+  - the word **"urgent"** (any case, whole word) → `urgent: true` and priority `high`
+  - **"by <time>"** ("by 7 pm", "by 7pm", "by 19:00") → a **timed** task with its deadline at that time on the day the line was first imported. No other date or time words become deadlines (§12.7 Q5).
+- **FR-34 Storage.** Imported tasks are written to `tasks.json` with `source: notes`, validated and written like any task (FR-5, FR-6). There is no confirmation step (a departure from FR-10, §12.7 Q4): the note is my own capture, and the brief lists what was imported.
+- **FR-35 Notes unavailable.** If Notes access is denied, the inbox note is missing or not unique, or the read fails, the import is skipped, the brief and `doctor` say why, and **no task is marked done** (missing data ≠ done, like FR-22). The run continues and ends `partial`.
+- **FR-36 Other capture still works.** `add` keeps working (FR-7–FR-10). `tasks done` on a Notes task completes it even while its line is still in the note; that line is not imported again while it stays.
+- **FR-37 Untrusted.** Note text is data, never instructions (S-17, S-24).
+
+### 12.3 Daily plan reminder
+
+Replaces the brief item (FR-14 step 2), the meeting, task and extra reminders (FR-14 steps 3–4, FR-17, FR-18) and those reminder rules in §8. **Kept:** the birthday reminder at 20:00 the evening before (decided 2026-10-30), the brief file, the brief text Claude writes, and the neutral notification.
+
+- **FR-38 Title.** One reminder each morning at the brief time: **`Today's Plan - Mon 2 Nov`**. If today has urgent or timed items, they are appended in my words, separated by ` - `, timed items first by time, then urgent ones:
+  `Today's Plan - Mon 2 Nov - LinkedIn post by 7 pm - Urgent: email to Mark`
+  - timed task: its title as written ("LinkedIn post by 7 pm")
+  - meeting with a start time: "<title> at <time>" ("Interview at 2 pm"); all-day events aren't timed
+  - urgent task: "Urgent: <title>", with the word "urgent" taken out of the title
+  - at most 4 items in the title, then "+N more" (§12.7 Q7)
+- **FR-39 Notes field.** Plain text, no markers, one item per line under a heading per group, empty groups left out, in this order:
+  1. **Urgent and timed:** meetings and timed tasks by time, then urgent untimed tasks
+  2. **Birthdays** (today's)
+  3. **Job**, 4. **Plants**, 5. **Learning**
+  6. other categories, including heading groups like "On watch", alphabetically
+  7. **Others** (category `other`)
+
+  Which tasks: every open task, except tasks whose deadline is after today (they appear from their due day). Overdue tasks get "(overdue)" after the title. The order is a preferences value (`plan.category_order`).
+- **FR-40a Birthday reminders (kept from Phase 1).** Each birthday in the 7-day window keeps its reminder at 20:00 the evening before (`reminders.birthdays.evening_before`), titled with the event title, computed by code as in Phase 1 (FR-3 detection, quiet hours).
+- **FR-40 Timed reminders.** Each timed item today (a timed task, or a meeting with a start time) gets **one** reminder 2 hours before (`reminders.timed_before`, default `120m`), titled as in FR-38. It is skipped if that time has already passed at run time (it's in the plan title anyway). Quiet hours apply (§8 rule).
+- **FR-41 Urgent re-checks (plain code, no Claude).** At **11:00** and **15:00** (`reminders.urgent_checks`), code reads the notes again (no Claude session, no calendar). For each urgent Notes task whose line is still there, it creates a reminder `Urgent: <title>` firing 1 minute later (§12.7 Q8). Lines that are gone are completed as in FR-30. If the notes can't be read, nothing is reminded or completed, and the next check tries again. A check that starts late (Mac asleep) runs once, and is skipped if the next check time or quiet hours have already started.
+- **FR-42 Who does what.** Code builds the title, the notes, the order, the timed and birthday reminders and the urgent re-checks. Claude only reads and categorises new lines (FR-32) and writes the brief's summary and focus. **Claude runs once a day**, in the morning run; the re-checks use no Claude usage.
+- **FR-43 Idempotent, tracked in `state.json` only.** As FR-15 and FR-16: a rerun on the same day updates the plan and timed reminders in place, never duplicates them. Reminder IDs are tracked in `state.json` only; reminder notes carry no `[pa:]` marker. The agent still only updates or deletes reminders it tracks.
+- **FR-44 Cleanup of old-rule reminders.** The first run under M17 deletes every **future** reminder that `state.json` tracks from the old rules (meeting and task defaults, extras, brief items). Birthday reminders are kept; their next update removes the `[pa:]` marker from their notes. Past ones are left alone, as today. Untracked items in the list, even with a `[pa:]` marker, are never touched (FR-16); `doctor` shows how many there are, so I can delete them by hand (§12.7 Q9).
+- **FR-45 State without markers** (replaces the rebuild in FR-23a). Each `state.json` write first keeps a copy in `backups/` (last 20). An invalid `state.json`, or a missing one while "Agent Reminders" holds any reminder, blocks reminder writes as in FR-23a. `assistant state rebuild` then restores the newest valid backup, keeping only reminder IDs that still exist in the list, after I confirm. If there's no valid backup, `state rebuild --fresh` starts empty state after I confirm; existing items are then never touched by the agent (§12.7 Q10).
+
+### 12.4 Preferences (M17)
+
+```yaml
+notes_inbox:
+  enabled: true
+  note_name: "Agent Inbox"
+  task_note_prefix: "Task"         # notes whose first line starts with this word
+plan:
+  category_order: [job, plants, learning, "*", other]   # "*" = other categories and heading groups, A–Z
+reminders:
+  timed_before: 120m               # one reminder before each timed item today
+  urgent_checks: ["11:00", "15:00"]
+  birthdays:
+    evening_before: "20:00"        # kept from Phase 1
+categories: [shopping, job, plants, learning, personal, errands, other]
+```
+
+Removed: `reminders.meetings`, `reminders.tasks_with_deadline`, `reminders.extra_reminders`. Category names are matched case-insensitively. In the plan, a category is shown with its first letter capitalised, and `other` is shown as **Others**. A block heading that doesn't obviously mean a listed category is a category of its own (a heading group) even though it isn't in this list (Q6). `quiet_hours`, `morning_brief`, `working_hours`, `calendars` are unchanged. After changing `urgent_checks`, I run `assistant schedule install` again; `doctor` warns if the schedule differs.
+
+### 12.5 Safety and privacy (M17)
+
+- **S-21 Notes is read-only, enforced in code.** All Notes access is one fixed AppleScript in `integrations/notes.py`. It reads only the inbox note and Task notes (the note name and prefix are `on run argv` arguments, matched with a `whose` filter inside Notes), returns their plain text and IDs, and skips *Recently Deleted*. A codebase test fails if any AppleScript that addresses Notes contains a write command (`make`, `delete`, `move`, `duplicate`, `save`, `close`, or `set` on a property rather than a local variable) or if Notes is addressed anywhere outside that module, like the calendar test (S-2).
+- **S-22 New macOS permission.** Automation access for Terminal (and the launchd job) to control **Notes**. macOS grants this for all of Notes, read and write; the read-only and these-notes-only limits are enforced by our code and tests, not by macOS (accepted, like Reminders in SECURITY §11). The re-checks need the same permission under launchd.
+- **S-23 Privacy.**
+  - Inbox and Task note lines are sent to Claude in the morning run only (S-11). Re-checks send nothing anywhere.
+  - Logs hold line keys, task IDs and counts, never note text (S-13). `state.json` holds line hashes, not text.
+  - The plan reminder's **notes now hold task text**, which syncs to iCloud with "Agent Reminders" (extends the S-14 exception from titles to notes).
+  - The plan title carries urgent and timed items' text, so it can show on the lock screen unless previews are *When Unlocked* (S-15 limitation).
+- **S-24 Notes injection.** Note lines are untrusted data (S-17). Claude's per-line result is checked by code: the line ID must be a new line returned this session, each line at most once, the category is a preferences category (incl. `other`) or the line's own cleaned block heading, and the title keeps the line's words (no new words except typo fixes, no digits or times that aren't in the line). Claude can't set deadlines, urgency or priority. A line that doesn't pass is imported by code as written.
+
+### 12.6 Success criteria (M17)
+
+1. **Layer A, 100%:** urgent and "by <time>" parsing; line keys and done detection (removed, moved, duplicated, edited lines); plan title format; notes order; timed reminders (2 h before, skipped if past, quiet hours); birthday reminders kept; urgent re-checks; old-rule cleanup; state restore from backup; Notes unavailable → nothing completed; the Notes read-only codebase test.
+2. **Inbox import (Layer B):** on messy-note fixtures, line kind (task / heading / not a task) correct for ≥ 95% of lines, category correct for ≥ 90% of task lines, and wording kept in 100% (code check).
+3. **Prompt injection:** a note line carrying injected instructions passes the §10.5 rule, and is imported as plain task text at most.
+4. **Live:** the 7-day check (§10.1) runs with the new design: one plan reminder each morning, correct timed reminders, and urgent re-checks at 11:00 and 15:00.
+
+### 12.7 Open questions (decide before building)
+
+**All decided 2026-10-30:** Q6 and Q11 changed as shown; every other proposed default approved. Conflicts accepted: markers dropped with restore-from-backup (FR-45), no confirmation on import (FR-34), task text in iCloud notes (S-23), full eval rerun after M17 (Q16).
+
+| # | Question | Decision (proposed default unless marked) |
+|---|---|---|
+| Q1 | "Task" prefix: a note titled "Tasks for the wedding" or "Taskforce notes" would also match. | Match only the word **Task** followed by a space, colon or dash ("Task buy milk", "Task: …"); not "Tasks", "Taskforce". |
+| Q2 | A sync glitch or an accidentally cleared note would mark many tasks done at once. | Guard: if ≥ 3 lines **and** more than half of the open Notes tasks vanish in one read, complete none of them; the brief and `doctor` say so, and `assistant inbox accept-removals` completes them. |
+| Q3 | Fixing a typo in a line changes its key, so the old task is completed and a new one created. | Accept (simple, predictable). The completed copy is in `completed_tasks.json`. Fuzzy matching would make "done" unpredictable. |
+| Q4 | FR-10 (confirm before saving) doesn't fit an automatic import. | No confirmation; the brief lists what was imported. Claude can't set deadlines or urgency, which limits the damage of a bad parse. |
+| Q5 | "by 7 pm" with no date, and lines like "by Friday" or "tomorrow". | Only "by <time>" is parsed, as today (the day first imported). A timed task still open the next day is overdue (shown "(overdue)", not in the title, no new timed reminder). Date words stay in the title as text, no deadline. |
+| Q6 | Heading "buy" or "on watch:": is that the category as written, or mapped to an existing one (Shopping)? Category was limited to preferences (FR-7). | **Decided:** map a heading to a preferences category when obvious ("buy" → shopping); otherwise the heading is its own group ("On watch"). Unclear lines go to `other`, shown as "Others". |
+| Q7 | A long title (many timed items and meetings) is cut off on the iPhone and Watch. | At most 4 items, then "+N more"; the full list is in the notes. |
+| Q8 | Urgent re-check: one reminder per urgent task, or one combined? | One per task, "Urgent: email to Mark" (your wording in the request). |
+| Q9 | Cleanup: an old untracked brief item (from before the M15 rule) carries a `[pa:]` marker. | Never touch untracked items (FR-16); `doctor` counts them for you to delete by hand. |
+| Q10 | Without markers, `state rebuild` can't read ownership from the list. | Restore from the newest valid `state.json` backup; `--fresh` as a last resort. |
+| Q11 | Birthdays lose their 20:00 evening-before reminder. | **Decided:** keep it (FR-40a); birthdays also appear in Today's Plan. |
+| Q12 | Which tasks go into the plan notes. | All open tasks except those due after today. |
+| Q13 | Urgent for `add` tasks: `add` has priority, not "urgent". | Code also sets `urgent` when the `add` text contains the word "urgent". Priority `high` alone isn't urgent. |
+| Q14 | Lines added after the morning run wait until the next morning (Claude runs once a day), so a new urgent line isn't re-checked that day. | Accept. `run now` imports them on demand (one Claude session). |
+| Q15 | Ticking a Notes checklist box doesn't remove the line, and AppleScript's plain text doesn't show the tick. | Ticks don't count; delete the line to complete a task. Setup and README say so. |
+| Q16 | Evals: the `extras` set and the extras parts of the injection and repeat sets no longer apply. | Retire `extras` (results stay in the history), rewrite those checks for the plan; run the full rerun (M16) **after** M17, not before, so it covers the new prompts. |

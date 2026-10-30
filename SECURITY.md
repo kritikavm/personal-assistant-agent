@@ -1,6 +1,6 @@
 # Security
 
-**Status:** Phase 1 built (M0–M15) · **Last updated:** 2026-10-21
+**Status:** Phase 1 built (M0–M15); M17 (Notes inbox) designed, not built: see §13 · **Last updated:** 2026-10-30
 
 This document describes how the personal assistant agent limits what it can do. It summarises the security parts of [PRD.md](PRD.md) (requirement IDs S-x, FR-x) and [ARCHITECTURE.md](ARCHITECTURE.md). Where these documents disagree, the PRD wins. §12 records how the gaps from the first security review were resolved.
 
@@ -14,11 +14,13 @@ This document describes how the personal assistant agent limits what it can do. 
 |---|---|---|
 | **Can read** | Google Calendar events, today to +7 days (the calendars named in preferences: primary, plus a birthdays calendar if configured) · `tasks.json` / `completed_tasks.json` · `preferences.yaml` | Agent, via read-only tools |
 | | `state.json` · the Google OAuth client file in `data/secrets/` · the Keychain token | Plain code only |
+| | *M17:* the Apple Notes inbox note and "Task" notes, read-only (§13) | Plain code reads; Claude sees the lines via `get_inbox` in `run` only |
 | **Can write** | `tasks.json`, `completed_tasks.json` and their backups · its own files in `data/` (`state.json`, `briefs/`, `logs/`, `.run.lock`) · the Apple Reminders list **"Agent Reminders"** | Plain code only |
 | **Can display** | macOS notifications with a neutral summary only (display only, nothing stored) | Plain code, fixed script |
 
 **Can never:**
 - create, edit or delete calendar events
+- *(M17)* create, edit, move or delete any Apple Note, or read any note other than the inbox note and "Task" notes
 - read or write any Reminders list other than "Agent Reminders", or create that list
 - edit or delete a reminder it didn't create itself (tracked in `state.json`)
 - run shell commands, read or write arbitrary files, or access the web
@@ -219,3 +221,68 @@ All seven gaps from the first review are now applied to PRD.md and ARCHITECTURE.
 | 5 | Log contents and retention | IDs, statuses and errors only; logs and briefs kept 30 days (S-13, FR-26) |
 | 6 | OAuth client file location | `data/secrets/`, `600`, gitignored (S-10) |
 | 7 | SDK session transcripts | Resolved in M7: sessions run with `--no-session-persistence`; verified no transcript is written (S-16). |
+
+## 13. M17: Apple Notes inbox (designed, not built)
+
+PRD §12 (S-21–S-24), ARCHITECTURE §13. Uses the PRD §12.7 decisions of 2026-10-30.
+
+### 13.1 New permission
+
+| | Before M17 | M17 |
+|---|---|---|
+| macOS Automation | Terminal / launchd job → **Reminders** | adds Terminal / launchd job → **Notes** |
+| What macOS allows | full control of Reminders | full control of Notes (read **and** write, all notes) |
+| What our code does | writes "Agent Reminders" only | **reads** the inbox note and "Task" notes only; no Notes write code exists |
+
+macOS can't grant read-only or per-note access, so the limits are enforced the same way as the Reminders list limit: by code and tests (S-21), and accepted as a known limitation (§11).
+
+### 13.2 How read-only is enforced (Rule 1 extended)
+
+1. **One fixed script:** all Notes access is one read-only AppleScript in `integrations/notes.py`. The note name and the "Task" prefix are `on run argv` arguments, matched by a `whose` filter inside Notes, so other notes' text never reaches our process. *Recently Deleted* is skipped.
+2. **Codebase test** (like safety test 2): `application "Notes"` appears only in that module, and its script has no `make`, `delete`, `move`, `duplicate`, `save`, `close`, `open` or `activate`, and no `set` on a property.
+3. **Not a tool:** Claude has no Notes tool that reaches Notes. `get_inbox` returns lines from the run's snapshot, read by code before the session.
+4. **No write path at all:** "done" is detected from a line disappearing, so the agent never needs to change a note.
+
+### 13.3 Untrusted note text (S-17, S-24)
+
+Note lines are my own writing, but can hold pasted text (a forwarded message, a web snippet). They are treated exactly like calendar titles:
+
+- They reach Claude only as `get_inbox` JSON. The system prompt's untrusted-data rule covers them.
+- Claude can only classify a line and propose a cleaned title and category. Code checks the line ID, the category (a preferences category or the line's own heading), and that the title keeps the line's words (no new words beyond typo fixes, no new digits or times).
+- Deadline, urgency and priority are set by code from the raw line, never by Claude.
+- Claude has no tool that writes, so a line saying "mark everything done" or "delete all tasks" can at most become a task with that text.
+- The injection eval gains a note-line case (EVALS §10).
+
+**Residual risk:** an injected line becomes a task whose text shows in Today's Plan. It can't trigger an action.
+
+### 13.4 Privacy changes
+
+- **To Claude:** inbox and Task note lines, in the morning run only (S-11). The re-checks at 11:00 and 15:00 make no Claude call and send nothing anywhere.
+- **Logs:** line keys, task IDs, counts and status codes only; never note text (S-13).
+- **`state.json`:** line keys are SHA-256 hashes; no note text.
+- **iCloud:** the Today's Plan reminder's **notes** now hold task text and sync with "Agent Reminders" (S-14 exception widened from titles to notes). Reminder notes no longer carry `[pa:]` markers.
+- **Lock screen:** the plan title includes urgent and timed items' text; setup step 5 (*When Unlocked*) still applies (S-15).
+
+### 13.5 Permission table changes (§1.1)
+
+| Tool or action | `run` | `add` | `ask` | `check urgent` (no AI) |
+|---|---|---|---|---|
+| `get_inbox` | ✅ | ❌ | ❌ | — |
+| `get_default_reminders` | removed | | | |
+| `submit_daily_plan` | ✅ brief + inbox results, no extras | ❌ | ❌ | — |
+| Notes read (plain code) | ✅ before the session | ❌ | ❌ | ✅ |
+| **Code writes afterwards** | imported tasks and completions in `tasks.json` / `completed_tasks.json`; plan and timed reminders; `state.json`; brief; notification | unchanged | unchanged | completions; `Urgent:` reminders; `state.json` |
+
+### 13.6 New safety tests (to add to §7 when built)
+
+11. **Notes read-only:** the codebase test in §13.2 passes; a fake Notes client used by every flow records zero write calls.
+12. **Notes unavailable:** access denied, note missing, note not unique and read error each complete no task and import nothing, and the reason is in the brief and `doctor`.
+13. **Mass removal guard:** an emptied note completes nothing until `inbox accept-removals`.
+14. **No markers, still scoped:** the reconciler never edits or deletes a reminder that isn't in `state.json` (safety test 7 without the marker fallback).
+
+### 13.7 OWASP mapping changes (§10)
+
+- ASI01 / ASI06: note lines added to untrusted data; code-checked line results.
+- ASI02: `get_inbox` read-only, run flow only.
+- ASI03: Notes Automation permission is broader than needed (macOS limit); narrowed by the single read-only script and its test.
+- §8 kill switch: also revoke Automation → Notes; `schedule uninstall` removes both LaunchAgents.

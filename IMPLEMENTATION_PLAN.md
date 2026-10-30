@@ -1,6 +1,6 @@
 # Implementation Plan
 
-**Status:** Phase 1 plan (nothing built yet) · **Source of truth:** [PRD.md](PRD.md) · **Last updated:** 2026-10-10
+**Status:** Phase 1 built (M0–M15); M17 planned (Phase 2) · **Source of truth:** [PRD.md](PRD.md) · **Last updated:** 2026-10-30
 
 This plan breaks Phase 1 into small milestones. Each one can be built and tested on its own. It follows [ARCHITECTURE.md](ARCHITECTURE.md) (components, folder plan), [SECURITY.md](SECURITY.md) (safety tests 1–10) and [EVALS.md](EVALS.md) (Layer A tests, Layer B eval sets). Where they disagree, the PRD wins. §4 records the decisions made on questions found while writing this.
 
@@ -39,6 +39,7 @@ This plan breaks Phase 1 into small milestones. Each one can be built and tested
 | M15 | Scheduling with launchd | ✅ | all |
 | M16 | Full eval run, safety tests, README | ✅ | all |
 | — | 7-day live check (PRD §10.1) | ✅ | all |
+| M17 | Phase 2: Notes inbox and daily plan reminder | ✅ (once a day) | + Notes |
 
 ## 3. Milestones
 
@@ -293,6 +294,30 @@ This plan breaks Phase 1 into small milestones. Each one can be built and tested
 ### After M16 · 7-day live check
 
 Seven consecutive real 8 AM runs, each producing a brief, a notification and correct reminders with no manual fixes (PRD §10.1), and $0 extra spend (PRD §10.7). Recorded in EVALS.md §7 as set `live`, with no real event or task content. Phase 1 is done when this passes.
+
+### M17 · Notes inbox and daily plan reminder (Phase 2)
+
+- **Goal:** tasks captured in Apple Notes (read-only) and one daily plan reminder instead of many (PRD §12, ARCHITECTURE §13, SECURITY §13, EVALS §10).
+- **Decisions:** PRD §12.7, all decided 2026-10-30 (headings mapped when obvious, birthday reminder kept).
+- **Order:** build M17 before the full eval rerun (M16) and the 7-day live check, so both cover the new design (PRD §12.7 Q16).
+- **Built, in steps (each stops for review):**
+  1. **Fakes and parsing (no AI, no Notes):** Task `source`/`urgent`, `state.json` version 2 with migration and backups, `inbox.py` (line keys, removals, guard, FR-33 parsing), fake Notes client, `notes_*` fixtures. Layer A only.
+  2. **Plan builder (no AI):** `plan.py` (title, notes, order, timed reminders), planner changes (meeting, task and extra reminders removed; birthday reminders kept; old-rule cleanup), `state rebuild` from backup. Layer A only.
+  3. **Daily run with the inbox (AI, fakes):** `get_inbox`, `submit_daily_plan` changes and checks, prompt changes, import step, brief additions. Inbox set (EVALS §10.3), injection case 8, failure row, repeat on `plan_day`.
+  4. **Urgent re-check (no AI):** `check urgent`, `inbox accept-removals`, the second LaunchAgent, `schedule install/uninstall` and `doctor` for both jobs.
+  5. **Real Notes (read-only):** `integrations/notes.py` (one fixed script), the read-only codebase test, `doctor` Notes line. Live: read the inbox note only.
+  6. **Real switch-over:** first real run under M17 (cleanup of old-rule reminders), dry run first.
+- **Installs:** none expected (AppleScript via `osascript`, already used).
+- **Must pass:**
+  - Layer A: EVALS §10.2 at 100%, safety tests 1–14, all earlier tests
+  - Layer B: inbox set targets (EVALS §10.3); injection 8/8 and failure 7/7 on every run
+  - live: `doctor` Notes OK; `run now --dry-run` shows the import, the plan and the cleanup and writes nothing; one real `run now`; one real `check urgent` with a harmless test line (e.g. "urgent test line") that I delete afterwards
+- **You do:**
+  - create the "Agent Inbox" note (first line "Agent Inbox") in iCloud Notes
+  - allow Automation → Notes when macOS asks (Terminal, then the launchd job)
+  - run `assistant schedule install` again
+  - after the switch-over, delete any untracked old items `doctor` reports (FR-44)
+- **Verify:** `uv run pytest` · `uv run python evals/run_evals.py --set inbox` · `uv run assistant doctor` · `uv run assistant run now --dry-run` · `uv run assistant check urgent`
 
 ## 4. Decisions (2026-10-10)
 
