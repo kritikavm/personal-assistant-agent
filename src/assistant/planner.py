@@ -21,6 +21,7 @@ from assistant.integrations.reminders import ReminderNotFoundError, RemindersCli
 from assistant.logging_setup import RunLog
 from assistant.schemas import CalendarEvent, ExtraReminderProposal, Preferences, Task, TaskStatus, TimeRange
 from assistant.state import (
+    ItemType,
     ReminderKind,
     ReminderRecord,
     SourceType,
@@ -109,6 +110,9 @@ class Rule(StrEnum):
     birthday_evening_before = "birthday_evening_before"
     brief = "brief"
     extra = "extra"
+    # M17 (plan.py)
+    plan = "plan"
+    timed_before = "timed_before"
 
 
 @dataclass(frozen=True)
@@ -121,6 +125,8 @@ class PlannedReminder:
     rule: Rule
     quiet: QuietOutcome = QuietOutcome.none
     reason: str | None = None  # extras only; never written to Reminders or logs
+    body: str | None = None  # M17: clean notes text, no marker (FR-43); None = Phase 1 `[pa:]` marker
+    item_type: ItemType | None = None  # M17: what the reminder is about, recorded in state.json
 
     @property
     def key(self) -> str:
@@ -128,11 +134,11 @@ class PlannedReminder:
 
     @property
     def notes(self) -> str:
-        return marker(self.kind, self.key)
+        return marker(self.kind, self.key) if self.body is None else self.body
 
     @property
     def content_hash(self) -> str:
-        return content_hash(self.kind, self.key, self.title)
+        return content_hash(self.kind, self.key, self.title, fire_at=self.fire_at, notes=self.body)
 
 
 class Skip(StrEnum):
@@ -365,36 +371,44 @@ class Diff:
         return len(self.create) + len(self.update) + len(self.delete)
 
 
+DAILY_TYPES = (SourceType.brief, SourceType.plan)  # one a day; a past one we track is deleted
+
+
 def reconcile(
     planned: list[PlannedReminder],
     state: State,
     now: datetime,
     unavailable: frozenset[SourceType] = frozenset(),
+    held: Callable[[ReminderRecord], bool] | None = None,
 ) -> Diff:
     """Compare the plan with the reminders we created. Touches only keys in state.
 
     - planned key not in state → create; same key with a changed title → update
     - a future reminder no longer planned → delete, unless its source type is
       `unavailable` this run (calendar outage keeps meeting and birthday ones, FR-22)
+      or `held(record)` is true (M17: the same rule per item, `plan.held`)
     - a deleted and a created reminder for the same item and kind are paired into
       one update, so a moved event or deadline moves its reminder (FR-15)
-    - past reminders are never changed; they're dropped from state. Exception: a past brief item
-      (`source_type` brief) we created and track is deleted, so "Agent Reminders" doesn't collect one
-      old brief item per day. Only keys in state are ever deleted.
+    - past reminders are never changed; they're dropped from state. Exception: a past brief item or
+      plan reminder (`DAILY_TYPES`) we created and track is deleted, so "Agent Reminders" doesn't collect
+      one old item per day; today's plan reminder, already past on a later run, is updated instead.
+      Only keys in state are ever deleted.
     """
     diff = Diff()
     by_key = {p.key: p for p in planned}
     removed: list[str] = []
     for key, record in state.reminders.items():
         if record.fire_at <= now:
-            if record.source_type is SourceType.brief:
+            if record.source_type in DAILY_TYPES and key in by_key:
+                diff.update.append((key, by_key[key]))
+            elif record.source_type in DAILY_TYPES:
                 diff.delete.append(key)
             else:
                 diff.forget.append(key)
         elif key in by_key:
             if by_key[key].content_hash != record.content_hash:
                 diff.update.append((key, by_key[key]))
-        elif record.source_type in unavailable:
+        elif record.source_type in unavailable or (held is not None and held(record)):
             diff.kept.append(key)
         else:
             removed.append(key)
@@ -436,6 +450,7 @@ def _record(p: PlannedReminder, reminder_id: str) -> ReminderRecord:
         source_id=p.source_id,
         kind=p.kind,
         content_hash=p.content_hash,
+        item_type=p.item_type,
     )
 
 
@@ -443,12 +458,12 @@ BRIEF_LEAD = timedelta(minutes=1)  # a brief item is always written at least thi
 
 
 def brief_not_past(p: PlannedReminder, now: datetime, prefs: Preferences) -> PlannedReminder:
-    """A brief item due less than BRIEF_LEAD after `now` (the moment it's written) moves to the first
-    whole minute at least BRIEF_LEAD away, then out of quiet hours. A slow run (e.g. one that sleeps
-    between dark wakes) would otherwise write it already past, and Reminders would never alert.
+    """A brief item or plan reminder due less than BRIEF_LEAD after `now` (the moment it's written) moves
+    to the first whole minute at least BRIEF_LEAD away, then out of quiet hours. A slow run (e.g. one that
+    sleeps between dark wakes) would otherwise write it already past, and Reminders would never alert.
     Other reminders are returned unchanged.
     """
-    if p.source_type is not SourceType.brief or p.fire_at >= now + BRIEF_LEAD:
+    if p.source_type not in DAILY_TYPES or p.fire_at >= now + BRIEF_LEAD:
         return p
     tz = prefs.tz
     earliest = (now + BRIEF_LEAD).astimezone(tz)

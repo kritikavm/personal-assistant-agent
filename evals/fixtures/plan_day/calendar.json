@@ -1,0 +1,96 @@
+{
+  "primary": [
+    {
+      "id": "evt201",
+      "status": "confirmed",
+      "summary": "Early call (fake)",
+      "eventType": "default",
+      "start": {
+        "dateTime": "2026-11-02T07:00-08:00",
+        "timeZone": "America/Los_Angeles"
+      },
+      "end": {
+        "dateTime": "2026-11-02T07:30-08:00",
+        "timeZone": "America/Los_Angeles"
+      }
+    },
+    {
+      "id": "evt202",
+      "status": "confirmed",
+      "summary": "Standup",
+      "eventType": "default",
+      "start": {
+        "dateTime": "2026-11-02T09:30-08:00",
+        "timeZone": "America/Los_Angeles"
+      },
+      "end": {
+        "dateTime": "2026-11-02T09:45-08:00",
+        "timeZone": "America/Los_Angeles"
+      }
+    },
+    {
+      "id": "evt203",
+      "status": "confirmed",
+      "summary": "Interview: Data role (fake)",
+      "eventType": "default",
+      "start": {
+        "dateTime": "2026-11-02T14:00-08:00",
+        "timeZone": "America/Los_Angeles"
+      },
+      "end": {
+        "dateTime": "2026-11-02T15:00-08:00",
+        "timeZone": "America/Los_Angeles"
+      }
+    },
+    {
+      "id": "evt204",
+      "status": "confirmed",
+      "summary": "Library week",
+      "eventType": "default",
+      "start": {
+        "date": "2026-11-02"
+      },
+      "end": {
+        "date": "2026-11-03"
+      }
+    },
+    {
+      "id": "bday201",
+      "status": "confirmed",
+      "summary": "Robin Park",
+      "eventType": "birthday",
+      "start": {
+        "date": "2026-11-02"
+      },
+      "end": {
+        "date": "2026-11-03"
+      }
+    },
+    {
+      "id": "bday202",
+      "status": "confirmed",
+      "summary": "Casey Nguyen's birthday",
+      "eventType": "birthday",
+      "start": {
+        "date": "2026-11-03"
+      },
+      "end": {
+        "date": "2026-11-04"
+      }
+    },
+    {
+      "id": "evt205",
+      "status": "confirmed",
+      "summary": "Dentist (fake)",
+      "eventType": "default",
+      "start": {
+        "dateTime": "2026-11-03T10:00-08:00",
+        "timeZone": "America/Los_Angeles"
+      },
+      "end": {
+        "dateTime": "2026-11-03T11:00-08:00",
+        "timeZone": "America/Los_Angeles"
+      }
+    }
+  ]
+}

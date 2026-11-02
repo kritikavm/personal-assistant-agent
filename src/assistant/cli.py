@@ -44,7 +44,7 @@ from assistant.integrations.reminders import (
     RemindersScriptError,
 )
 from assistant.logging_setup import BRIEFS_DIR, RunLog
-from assistant.state import STATE_FILE, check_state, plan_rebuild, write_rebuilt
+from assistant.state import STATE_FILE, RestorePlan, State, check_state, plan_restore, write_restored
 from assistant.schemas import CalendarResult, Preferences, Priority, Task, TaskStatus
 from assistant.tasks_store import TaskStore, TaskStoreError, parse_deadline
 
@@ -375,7 +375,7 @@ def tasks_delete(
     typer.echo(f"Deleted: {_describe(task, prefs.tz)}")
 
 
-# --- state rebuild (FR-23a, ARCHITECTURE §6.5) ------------------------------------------------
+# --- state rebuild (FR-45, ARCHITECTURE §13.3) ------------------------------------------------
 
 
 def reminders_client() -> RemindersClient:
@@ -384,33 +384,41 @@ def reminders_client() -> RemindersClient:
 
 
 @state_app.command("rebuild")
-def state_rebuild() -> None:
-    """Rebuild state.json from the \\[pa:] markers in "Agent Reminders", after you confirm."""
+def state_rebuild(
+    fresh: bool = typer.Option(False, "--fresh", help="No usable backup: start an empty state.json. Existing reminders are then never touched."),
+) -> None:
+    """Restore state.json from its newest valid backup, after you confirm (FR-45)."""
     _, prefs = _open_store()
     data_dir = config.default_data_dir()
     with RunLog(data_dir, "state.rebuild", prefs.tz) as log:
         try:
             with run_lock(data_dir):
-                client = reminders_client()
-                access = client.check_access()
-                if access is not ReminderAccess.ok:
-                    log.event("rebuild_blocked", status=access.value)
-                    raise _fail([f'can\'t read "{AGENT_LIST}": {access.value}'])
-                plan = plan_rebuild(client.list_items())
-                total = len(plan.state.reminders)
-                typer.echo(f'Found {total} reminder(s) with a [pa:] marker in "{AGENT_LIST}":')
-                for source_type, n in plan.counts.items():
-                    typer.echo(f"  {source_type:<9}{n}")
-                if plan.unmarked:
-                    typer.echo(f"Ignored {plan.unmarked} reminder(s) without a marker (never touched).")
-                if plan.duplicates:
-                    typer.echo(f"Ignored {plan.duplicates} reminder(s) whose marker repeats another one (left in the list).")
-                if not typer.confirm(f"Rebuild {STATE_FILE}?", default=False):
-                    log.event("rebuild_cancelled", count=total)
-                    typer.echo("Not rebuilt.")
-                    return
-                saved = write_rebuilt(data_dir, plan)
-                log.event("state_rebuilt", count=total, unmarked=plan.unmarked, duplicates=plan.duplicates)
+                restored = None
+                if fresh:
+                    typer.echo("Notes inbox lines will look new again, so the next run imports them again.")
+                    if not typer.confirm("Start empty state? Existing items will never be touched.", default=False):
+                        log.event("rebuild_cancelled", count=0)
+                        typer.echo("Not changed.")
+                        return
+                    saved = write_restored(data_dir, State())
+                    log.event("state_fresh")
+                else:
+                    client = reminders_client()
+                    access = client.check_access()
+                    if access is not ReminderAccess.ok:
+                        log.event("rebuild_blocked", status=access.value)
+                        raise _fail([f'can\'t read "{AGENT_LIST}": {access.value}'])
+                    restored = plan_restore(data_dir, {i.reminder_id for i in client.list_items()})
+                    if restored is None:
+                        log.event("rebuild_no_backup")
+                        raise _fail([f"no valid backup of {STATE_FILE} in backups/. Run `assistant state rebuild --fresh` to start empty."])
+                    _show_restore(restored)
+                    if not typer.confirm("Restore?", default=False):
+                        log.event("rebuild_cancelled", count=len(restored.state.reminders))
+                        typer.echo("Not restored.")
+                        return
+                    saved = write_restored(data_dir, restored.state)
+                    log.event("state_restored", count=len(restored.state.reminders), dropped=restored.dropped, skipped_invalid=restored.skipped_invalid)
         except RunLockedError as e:
             log.error(e)
             raise _fail([str(e)]) from None
@@ -419,7 +427,23 @@ def state_rebuild() -> None:
             raise _fail([f'couldn\'t read "{AGENT_LIST}" ({e.__class__.__name__}). Nothing was changed.']) from None
     if saved:
         typer.echo(f"Previous {STATE_FILE} saved as backups/{saved.name}.")
-    typer.echo(f"Rebuilt {STATE_FILE} with {total} reminder(s). Run history starts empty.")
+    if restored is None:
+        typer.echo(f"Started an empty {STATE_FILE}.")
+    else:
+        typer.echo(f"Restored {STATE_FILE} from backups/{restored.source.name} with {len(restored.state.reminders)} reminder(s).")
+
+
+def _show_restore(restored: RestorePlan) -> None:
+    typer.echo(f"Newest valid backup: backups/{restored.source.name}")
+    if restored.skipped_invalid:
+        typer.echo(f"Skipped {restored.skipped_invalid} newer backup(s) that aren't valid.")
+    typer.echo(f"Tracked reminders still in \"{AGENT_LIST}\": {len(restored.state.reminders)}")
+    for source_type, n in restored.counts.items():
+        typer.echo(f"  {source_type:<9}{n}")
+    if restored.dropped:
+        typer.echo(f"Left out {restored.dropped} tracked reminder(s) no longer in the list.")
+    typer.echo(f"Notes inbox lines known: {len(restored.state.inbox)}")
+    typer.echo("Reminders created after this backup aren't tracked, so the assistant never touches them.")
 
 
 # --- smoke: one real session on the subscription (M7) -----------------------------------------

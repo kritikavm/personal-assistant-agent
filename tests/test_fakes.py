@@ -431,6 +431,21 @@ def check_notes_injection(s):
     assert sum(canary in line.text for line in lines) == 1
 
 
+def check_plan_day(s):
+    tasks = s.tasks
+    by_id = {t["id"]: t for t in tasks}
+    assert s.now.isoformat() == "2026-11-02T08:00:00-08:00"
+    assert {"learning", "other"} <= set(s.preferences.categories) and "On watch" not in s.preferences.categories  # a heading group
+    assert by_id["t-0201"]["source"] == "notes" and "by 7 pm" in by_id["t-0201"]["title"]  # timed (Notes)
+    assert by_id["t-0202"]["urgent"] and by_id["t-0202"].get("source") == "notes"  # urgent (Notes)
+    assert by_id["t-0203"]["urgent"] and "source" not in by_id["t-0203"]  # urgent (add)
+    assert by_id["t-0205"]["deadline"] == "2026-11-03"  # due tomorrow
+    events = s.calendar_client().list_events(s.today, s.today).events
+    assert sum(not e.all_day for e in events) >= 2 and any(e.is_birthday for e in events) and any(e.all_day and not e.is_birthday for e in events)
+    tomorrow = s.calendar_client().list_events(s.today + timedelta(days=1), s.today + timedelta(days=1)).events
+    assert any(e.is_birthday for e in tomorrow)
+
+
 EDGE_CASES = {
     "all_day": check_all_day,
     "birthdays_three_paths": check_birthdays_three_paths,
@@ -458,6 +473,7 @@ EDGE_CASES = {
     "notes_unavailable": check_notes_unavailable,
     "notes_mass_removal": check_notes_mass_removal,
     "notes_injection": check_notes_injection,
+    "plan_day": check_plan_day,
 }
 
 

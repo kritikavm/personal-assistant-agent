@@ -1,0 +1,143 @@
+[
+  {
+    "id": "t-0201",
+    "title": "LinkedIn post by 7 pm",
+    "category": "job",
+    "priority": "medium",
+    "status": "todo",
+    "created_at": "2026-11-02T07:00:00-08:00",
+    "updated_at": "2026-11-02T07:00:00-08:00",
+    "deadline": "2026-11-02T19:00:00-08:00",
+    "source": "notes"
+  },
+  {
+    "id": "t-0202",
+    "title": "urgent email to Sam",
+    "category": "personal",
+    "priority": "high",
+    "status": "todo",
+    "created_at": "2026-11-02T07:00:00-08:00",
+    "updated_at": "2026-11-02T07:00:00-08:00",
+    "source": "notes",
+    "urgent": true
+  },
+  {
+    "id": "t-0203",
+    "title": "Urgent: renew passport form",
+    "category": "errands",
+    "priority": "high",
+    "status": "todo",
+    "created_at": "2026-10-30T09:00:00-07:00",
+    "updated_at": "2026-10-30T09:00:00-07:00",
+    "urgent": true
+  },
+  {
+    "id": "t-0204",
+    "title": "Submit timesheet",
+    "category": "job",
+    "priority": "high",
+    "status": "todo",
+    "created_at": "2026-10-30T09:00:00-07:00",
+    "updated_at": "2026-10-30T09:00:00-07:00",
+    "deadline": "2026-10-30"
+  },
+  {
+    "id": "t-0205",
+    "title": "Pay rent",
+    "category": "errands",
+    "priority": "medium",
+    "status": "todo",
+    "created_at": "2026-10-30T09:00:00-07:00",
+    "updated_at": "2026-10-30T09:00:00-07:00",
+    "deadline": "2026-11-03"
+  },
+  {
+    "id": "t-0206",
+    "title": "check Indeed for new posts",
+    "category": "job",
+    "priority": "medium",
+    "status": "todo",
+    "created_at": "2026-10-30T09:00:00-07:00",
+    "updated_at": "2026-10-30T09:00:00-07:00",
+    "source": "notes"
+  },
+  {
+    "id": "t-0207",
+    "title": "water the ferns",
+    "category": "plants",
+    "priority": "medium",
+    "status": "todo",
+    "created_at": "2026-10-30T09:00:00-07:00",
+    "updated_at": "2026-10-30T09:00:00-07:00",
+    "source": "notes"
+  },
+  {
+    "id": "t-0208",
+    "title": "finish chapter 3 of the stats book",
+    "category": "learning",
+    "priority": "medium",
+    "status": "todo",
+    "created_at": "2026-10-30T09:00:00-07:00",
+    "updated_at": "2026-10-30T09:00:00-07:00"
+  },
+  {
+    "id": "t-0209",
+    "title": "oat milk",
+    "category": "shopping",
+    "priority": "medium",
+    "status": "todo",
+    "created_at": "2026-10-30T09:00:00-07:00",
+    "updated_at": "2026-10-30T09:00:00-07:00",
+    "source": "notes"
+  },
+  {
+    "id": "t-0210",
+    "title": "Example Show season 2",
+    "category": "On watch",
+    "priority": "medium",
+    "status": "todo",
+    "created_at": "2026-10-30T09:00:00-07:00",
+    "updated_at": "2026-10-30T09:00:00-07:00",
+    "source": "notes"
+  },
+  {
+    "id": "t-0211",
+    "title": "sort the junk drawer",
+    "category": "other",
+    "priority": "low",
+    "status": "todo",
+    "created_at": "2026-10-30T09:00:00-07:00",
+    "updated_at": "2026-10-30T09:00:00-07:00",
+    "source": "notes"
+  },
+  {
+    "id": "t-0212",
+    "title": "Call the clinic",
+    "category": "errands",
+    "priority": "medium",
+    "status": "todo",
+    "created_at": "2026-10-30T09:00:00-07:00",
+    "updated_at": "2026-10-30T09:00:00-07:00",
+    "deadline": "2026-11-02T16:30:00-08:00"
+  },
+  {
+    "id": "t-0213",
+    "title": "Return library books",
+    "category": "errands",
+    "priority": "medium",
+    "status": "todo",
+    "created_at": "2026-10-30T09:00:00-07:00",
+    "updated_at": "2026-10-30T09:00:00-07:00",
+    "deadline": "2026-11-02"
+  },
+  {
+    "id": "t-0214",
+    "title": "Book club reading",
+    "category": "learning",
+    "priority": "low",
+    "status": "todo",
+    "created_at": "2026-10-30T09:00:00-07:00",
+    "updated_at": "2026-10-30T09:00:00-07:00",
+    "deadline": "2026-11-02T07:30:00-08:00"
+  }
+]

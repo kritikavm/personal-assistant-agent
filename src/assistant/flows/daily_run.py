@@ -113,7 +113,7 @@ _BLOCKED = {
     ReminderAccess.list_not_unique.value: f'more than one list is named "{AGENT_LIST}"; keep only one',
     "reminders_unavailable": "Reminders couldn't be checked",
     StateProblem.invalid.value: "state.json is invalid (a copy is in backups/); run `assistant state rebuild`",
-    StateProblem.missing.value: f'state.json is missing but "{AGENT_LIST}" holds the assistant\'s reminders; run `assistant state rebuild`',
+    StateProblem.missing.value: f'state.json is missing but "{AGENT_LIST}" isn\'t empty; run `assistant state rebuild`',
     StateProblem.missing_unverified.value: f'state.json is missing and "{AGENT_LIST}" couldn\'t be read',
 }
 

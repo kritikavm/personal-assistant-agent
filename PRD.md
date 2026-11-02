@@ -291,6 +291,7 @@ Future phases are **planned, not built.**
 - **FR-33 Urgent and timed (plain code).** Read by code from the line's own text, not by Claude:
   - the word **"urgent"** (any case, whole word) → `urgent: true` and priority `high`
   - **"by <time>"** ("by 7 pm", "by 7pm", "by 19:00") → a **timed** task with its deadline at that time on the day the line was first imported. No other date or time words become deadlines (§12.7 Q5).
+  - a time without am/pm counts only as a 24-hour time from 13:00 to 23:59 ("by 19:00"); "by 7", "by 7:30" or "by 12:00" sets no deadline, because it could be morning or evening (decided 2026-11-02)
 - **FR-34 Storage.** Imported tasks are written to `tasks.json` with `source: notes`, validated and written like any task (FR-5, FR-6). There is no confirmation step (a departure from FR-10, §12.7 Q4): the note is my own capture, and the brief lists what was imported.
 - **FR-35 Notes unavailable.** If Notes access is denied, the inbox note is missing or not unique, or the read fails, the import is skipped, the brief and `doctor` say why, and **no task is marked done** (missing data ≠ done, like FR-22). The run continues and ends `partial`.
 - **FR-36 Other capture still works.** `add` keeps working (FR-7–FR-10). `tasks done` on a Notes task completes it even while its line is still in the note; that line is not imported again while it stays.

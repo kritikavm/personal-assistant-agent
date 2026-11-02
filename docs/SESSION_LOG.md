@@ -4,6 +4,16 @@ Newest entry at the top. No secrets, tokens or personal data.
 
 ---
 
+## 2026-11-02 · M17 step 2 (plan builder, no AI)
+
+- PRD FR-33: a time without am/pm counts only from 13:00 to 23:59 (the user's step 1 review).
+- Built: `plan.py` (Today's Plan title and notes in the FR-39 order, one timed reminder 2 h before each timed item today, birthday reminders kept at 20:00 the evening before, clean notes with no marker); `plan:<date>` key (a rerun updates it in place, the next day's run deletes yesterday's); `content_hash` covers time and notes for M17 reminders; reminders held per item when calendar or tasks are missing; `state rebuild` restores the newest valid backup (minus reminders no longer in the list) or `--fresh`, each after confirmation; a missing `state.json` blocks writes if the list holds any item (FR-45); `plan.category_order` and `reminders.timed_before` preferences with defaults; `plan_day` fixture (invented).
+- Old-rule cleanup tested: a Phase 1 run then the first M17 run deletes future meeting, task, extra and brief reminders, updates birthday reminders in place without the marker, and leaves untracked items alone.
+- Review (approved): choices 1–6 and 8 as proposed (Phase 1 planner kept until step 3 so the live run is unchanged; only items still ahead in the title; "by <time>" added to `add` timed tasks; urgent timed tasks once, in time order; group order; notes layout; one-line items). Choice 7 changed: each reminder records `item_type` (meeting/task/birthday/plan) in `state.json`, and code uses it instead of the ID format. Recorded in ARCHITECTURE §13.3–§13.4.
+- Checks: pytest 1010 passed, 1 skipped; 22/22 mutation checks caught (one gap found and closed with a test).
+
+---
+
 ## 2026-11-02 · M17 design and step 1 (Notes inbox groundwork)
 
 - Docs (2026-10-30, `c435041`): M17 designed in PRD §12 (FR-27–FR-45, S-21–S-24, decisions Q1–Q16), ARCHITECTURE §13, SECURITY §13 (new Automation → Notes permission, read-only in code) and EVALS §10; M17 added to the plan in 6 steps. Decisions: headings map to a category when obvious, otherwise stay their own group; the unclear group shows as "Others"; birthday reminders stay at 20:00 the evening before.

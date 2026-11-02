@@ -153,6 +153,25 @@ class ReminderRules(_Strict):
     tasks_with_deadline: TaskDeadlineRule
     birthdays: BirthdayRule
     extra_reminders: ExtraReminders
+    timed_before: Duration = timedelta(minutes=120)  # M17 (FR-40): one reminder before each timed item today
+
+
+PLAN_REST = "*"  # in `plan.category_order`: every other category and heading group, A–Z
+
+
+class PlanPrefs(_Strict):
+    """M17 (FR-39): the order of the groups in the plan reminder's notes, after urgent/timed and birthdays."""
+
+    category_order: list[NonEmptyStr] = ["job", "plants", "learning", PLAN_REST, "other"]
+
+    @field_validator("category_order")
+    @classmethod
+    def _rest_once_no_duplicates(cls, v: list[str]) -> list[str]:
+        if len({item.lower() for item in v}) != len(v):
+            raise ValueError("contains duplicates")
+        if PLAN_REST not in v:
+            raise ValueError(f'must contain "{PLAN_REST}" (every other category, A–Z)')
+        return v
 
 
 class Preferences(_Strict):
@@ -164,6 +183,7 @@ class Preferences(_Strict):
     categories: list[NonEmptyStr] = Field(min_length=1)
     default_priority: Priority = Priority.medium
     quiet_hours: TimeRange  # may wrap past midnight, e.g. 22:00–07:00
+    plan: PlanPrefs = PlanPrefs()  # M17
 
     @field_validator("timezone")
     @classmethod

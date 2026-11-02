@@ -1,4 +1,4 @@
-"""M5: planner, quiet hours, reconcile, missing/invalid state and state rebuild.
+"""M5: planner, quiet hours, reconcile, missing/invalid state; M17: state rebuild from a backup (FR-45).
 
 EVALS §4.2 (default reminders, 100%), §4.8 Layer A (no duplicates), SECURITY §7
 safety test 7 (reconciler scope), DST (2026-11-01) and window edges.
@@ -40,7 +40,6 @@ from assistant.state import (
     load_state,
     marker,
     parse_marker,
-    plan_rebuild,
     save_state,
 )
 from tests.fakes import FakeReminders
@@ -538,9 +537,16 @@ def test_reconcile_only_names_keys_in_state():
 
 def test_missing_state_with_empty_list_starts_fresh(tmp_path):
     config.ensure_data_dir(tmp_path)
+    check = check_state(tmp_path, [])
+    assert check.problem is None and check.state == State()
+
+
+def test_missing_state_with_any_item_blocks_writes(tmp_path):
+    # FR-45: without markers, any item may be one the agent created.
+    config.ensure_data_dir(tmp_path)
     hand_made = ReminderItem(reminder_id="x-apple-reminder://00000000-0000-4000-8000-00000000000A", title="By hand", notes="no marker")
     check = check_state(tmp_path, [hand_made])
-    assert check.problem is None and check.state == State()
+    assert check.state is None and check.problem is StateProblem.missing
 
 
 def test_missing_state_with_marked_items_blocks_writes(tmp_path):
@@ -578,7 +584,7 @@ def test_valid_state_loads(tmp_path):
     assert check_state(tmp_path, client.list_items()).state == state
 
 
-# --- Marker and state rebuild (ARCHITECTURE §6.5) -------------------------------------------------
+# --- Marker (ARCHITECTURE §5) -------------------------------------------------
 
 
 def test_marker_round_trip_for_every_planned_reminder():
@@ -607,40 +613,12 @@ def test_malformed_markers_are_ignored(notes):
     assert parse_marker(notes) is None
 
 
-def test_rebuild_restores_state_and_next_run_makes_no_duplicates():
-    s, result, tasks, now = scenario_inputs("base")
-    state, client = State(), FakeReminders()
-    run_once(state, client, result.events, tasks, now, extras=[extra("evt007", at(2026, 10, 28, 18))])
-    hand_made = ReminderItem(reminder_id="x-apple-reminder://00000000-0000-4000-8000-00000000000A", title="By hand", notes="")
-    client.items[hand_made.reminder_id] = hand_made
-    rebuilt = plan_rebuild(client.list_items())
-    assert rebuilt.state.reminders == state.reminders  # same keys, IDs, kinds, titles and hashes
-    assert rebuilt.state.last_runs == {} and rebuilt.unmarked == 1 and rebuilt.duplicates == 0
-    assert rebuilt.counts == {"meeting": 17, "task": 9, "birthday": 3, "brief": 1}
-    client.calls.clear()
-    _, diff, _ = run_once(rebuilt.state, client, result.events, tasks, now, extras=[extra("evt007", at(2026, 10, 28, 18))])
-    assert diff.writes == 0
-
-
-def test_rebuild_keeps_one_of_two_items_with_the_same_marker():
-    note = marker("default", "task:t-1:2026-10-29T08:00:00-07:00")
-    a = ReminderItem(reminder_id="x-apple-reminder://00000000-0000-4000-8000-00000000000A", title="A", notes=note)
-    b = ReminderItem(reminder_id="x-apple-reminder://00000000-0000-4000-8000-00000000000B", title="B", notes=note)
-    rebuilt = plan_rebuild([b, a])
-    assert [r.reminder_id for r in rebuilt.state.reminders.values()] == [a.reminder_id] and rebuilt.duplicates == 1
-
-
-def test_rebuild_cleans_odd_titles():
-    note = marker("default", "task:t-1:2026-10-29T08:00:00-07:00")
-    item = ReminderItem(reminder_id="x-apple-reminder://00000000-0000-4000-8000-00000000000A", title="  ", notes=note)
-    assert plan_rebuild([item]).state.reminders["task:t-1:2026-10-29T08:00:00-07:00"].title == "(no title)"
-
-
 # --- CLI: assistant state rebuild ------------------------------------------------------------
 
 
 @pytest.fixture
 def cli_env(tmp_path, monkeypatch):
+    """A data folder whose state.json was saved twice (so one backup holds the first run's state)."""
     data_dir = tmp_path / "data"
     config.ensure_data_dir(data_dir)
     (data_dir / "preferences.yaml").write_text(EXAMPLE_PREFS.read_text())
@@ -648,45 +626,101 @@ def cli_env(tmp_path, monkeypatch):
     s, result, tasks, now = scenario_inputs("base")
     state, client = State(), FakeReminders()
     run_once(state, client, result.events, tasks, now)
+    save_state(data_dir, state)
+    save_state(data_dir, state)  # the first file is now backups/state-*.json
     monkeypatch.setattr(cli, "reminders_client", lambda: client)
     return data_dir, state, client
 
 
-def rebuild(input: str):
-    return CliRunner().invoke(app, ["state", "rebuild"], input=input)
+def rebuild(input: str, *args: str):
+    return CliRunner().invoke(app, ["state", "rebuild", *args], input=input)
+
+
+def backups(data_dir: Path) -> list[Path]:
+    return sorted(p for p in (data_dir / "backups").glob("state-*.json") if "invalid" not in p.name)
 
 
 def test_cli_rebuild_declined_writes_nothing(cli_env):
     data_dir, state, client = cli_env
+    (data_dir / STATE_FILE).write_text("not json")
     out = rebuild("n\n")
-    assert out.exit_code == 0 and "Not rebuilt." in out.output
-    assert "meeting  16" in out.output and "task     9" in out.output
-    assert not (data_dir / STATE_FILE).exists()
+    assert out.exit_code == 0 and "Not restored." in out.output
+    assert "Tracked reminders still in" in out.output and "meeting  16" in out.output and "task     9" in out.output
+    assert (data_dir / STATE_FILE).read_text() == "not json"
     assert len(client.writes()) == 29  # only the setup run's creates; rebuild never writes to Reminders
 
 
 def test_cli_rebuild_default_answer_is_no(cli_env):
     data_dir, _, _ = cli_env
-    assert "Not rebuilt." in rebuild("\n").output
+    (data_dir / STATE_FILE).unlink()
+    assert "Not restored." in rebuild("\n").output
     assert not (data_dir / STATE_FILE).exists()
 
 
-def test_cli_rebuild_confirmed_backs_up_and_writes(cli_env):
+def test_cli_rebuild_restores_the_newest_valid_backup(cli_env):
     data_dir, state, client = cli_env
     (data_dir / STATE_FILE).write_text("not json")
+    newest = backups(data_dir)[-1]
+    (data_dir / "backups" / "state-29990101T000000000000Z-00.json").write_text("{}")  # newer, not valid
     out = rebuild("y\n")
     assert out.exit_code == 0, out.output
-    assert "Rebuilt state.json with 29 reminder(s)" in out.output
-    assert load_state(data_dir).reminders == state.reminders and load_state(data_dir).last_runs == {}
-    (saved,) = (data_dir / "backups").glob("state-*.json")
-    assert saved.read_text() == "not json"
+    assert "Skipped 1 newer backup(s)" in out.output and f"Restored state.json from backups/{newest.name} with 29 reminder(s)" in out.output
+    assert load_state(data_dir).reminders == state.reminders
     assert oct((data_dir / STATE_FILE).stat().st_mode & 0o777) == "0o600"
+    assert any(p.read_text() == "not json" for p in backups(data_dir))  # the bad file was kept too
     log = "\n".join(f.read_text() for f in (data_dir / "logs").iterdir())
-    assert '"event": "state_rebuilt"' in log and '"count": 29' in log
+    assert '"event": "state_restored"' in log and '"count": 29' in log
+
+
+def test_cli_rebuild_leaves_out_reminders_no_longer_in_the_list(cli_env):
+    data_dir, state, client = cli_env
+    (data_dir / STATE_FILE).unlink()
+    gone = sorted(state.reminders.values(), key=lambda r: r.reminder_id)[:3]
+    for r in gone:
+        del client.items[r.reminder_id]  # removed by hand in Reminders
+    out = rebuild("y\n")
+    assert out.exit_code == 0, out.output
+    assert "Left out 3 tracked reminder(s)" in out.output
+    restored = load_state(data_dir)
+    assert len(restored.reminders) == 26 and not {r.reminder_id for r in gone} & {r.reminder_id for r in restored.reminders.values()}
+
+
+def test_cli_rebuild_keeps_the_inbox_lines(cli_env):
+    from assistant.state import InboxLine
+
+    data_dir, state, _ = cli_env
+    state.inbox["a" * 64] = InboxLine(kind="task", task_id="t-0101", note_id="x-coredata://FAKE/ICNote/p1", first_seen=date(2026, 10, 28))
+    save_state(data_dir, state)  # saved into the newest backup by the next save
+    save_state(data_dir, State())
+    out = rebuild("y\n")
+    assert out.exit_code == 0, out.output
+    assert "Notes inbox lines known: 1" in out.output
+    assert "a" * 64 in load_state(data_dir).inbox
+
+
+def test_cli_rebuild_without_a_valid_backup_suggests_fresh(cli_env):
+    data_dir, _, _ = cli_env
+    for p in backups(data_dir):
+        p.write_text("not json")
+    out = rebuild("y\n")
+    assert out.exit_code == 1 and "--fresh" in out.output
+
+
+def test_cli_rebuild_fresh_asks_and_writes_empty_state(cli_env):
+    data_dir, _, client = cli_env
+    (data_dir / STATE_FILE).write_text("not json")
+    out = rebuild("n\n", "--fresh")
+    assert "Start empty state? Existing items will never be touched." in out.output and "Not changed." in out.output
+    assert (data_dir / STATE_FILE).read_text() == "not json"
+    out = rebuild("y\n", "--fresh")
+    assert out.exit_code == 0, out.output
+    assert "Started an empty state.json" in out.output
+    assert load_state(data_dir) == State() and len(client.writes()) == 29
 
 
 def test_cli_rebuild_blocked_list(cli_env, monkeypatch):
     data_dir, _, client = cli_env
+    (data_dir / STATE_FILE).unlink()
     client.access = ReminderAccess.list_missing
     out = rebuild("y\n")
     assert out.exit_code == 1 and "list_missing" in out.output
@@ -697,9 +731,11 @@ def test_cli_rebuild_waits_for_no_other_run(cli_env):
     from assistant.guard import run_lock
 
     data_dir, _, _ = cli_env
+    (data_dir / STATE_FILE).unlink()
     with run_lock(data_dir):
         out = rebuild("y\n")
-    assert out.exit_code == 1 and "another run is in progress" in out.output
+        fresh = rebuild("y\n", "--fresh")
+    assert out.exit_code == 1 and "another run is in progress" in out.output and fresh.exit_code == 1
     assert not (data_dir / STATE_FILE).exists()
 
 
@@ -711,9 +747,12 @@ def test_cli_rebuild_when_osascript_fails_changes_nothing(cli_env, monkeypatch):
     def failing(args):
         return subprocess.CompletedProcess(args, 1, "", "execution error: something odd (-2700)")
 
+    data_dir, _, _ = cli_env
+    (data_dir / STATE_FILE).unlink()
     monkeypatch.setattr(cli, "reminders_client", lambda: AppleRemindersClient(failing))
     out = rebuild("y\n")
     assert out.exit_code == 1 and "couldn't read" in out.output and "Nothing was changed" in out.output
+    assert not (data_dir / STATE_FILE).exists()
 
 
 # --- Past brief items are cleaned up (only ours, only tracked) ---------------------------------------------

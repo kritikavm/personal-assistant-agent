@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timezone
 from enum import StrEnum
@@ -20,7 +21,7 @@ from pydantic import AwareDatetime, Field, StringConstraints, ValidationError, m
 
 from assistant.config import FILE_MODE
 from assistant.schemas import NonEmptyStr, _Strict
-from assistant.tasks_store import BACKUPS_DIR, atomic_write_json, backup
+from assistant.tasks_store import BACKUPS_DIR, atomic_write_json, backup, backups_of
 
 STATE_FILE = "state.json"
 SCHEMA_VERSION = 2
@@ -39,6 +40,24 @@ class SourceType(StrEnum):
     urgent = "urgent"
 
 
+class ItemType(StrEnum):
+    """What a reminder is about (M17, ARCHITECTURE §13.3). Recorded so code never infers it from an ID."""
+
+    meeting = "meeting"
+    task = "task"
+    birthday = "birthday"
+    plan = "plan"
+
+
+# M17 source types, and the item types each may record. Phase 1 records leave `item_type` out.
+_ITEM_TYPES = {
+    SourceType.plan: {ItemType.plan},
+    SourceType.timed: {ItemType.meeting, ItemType.task},
+    SourceType.urgent: {ItemType.task},
+    SourceType.birthday: {ItemType.birthday},
+}
+
+
 class ReminderKind(StrEnum):
     default = "default"
     extra = "extra"
@@ -51,7 +70,11 @@ class RunStatus(StrEnum):
 
 
 def reminder_key(source_type: SourceType | str, source_id: str, fire_at: datetime) -> str:
-    """Reminder key = source_type:source_id:fire_at (FR-15)."""
+    """Reminder key = source_type:source_id:fire_at (FR-15). The plan reminder is `plan:<date>`: one a day,
+    so a rerun that moves its time updates it in place (FR-43).
+    """
+    if SourceType(source_type) is SourceType.plan:
+        return f"plan:{source_id}"
     return f"{SourceType(source_type).value}:{source_id}:{fire_at.isoformat()}"
 
 
@@ -63,10 +86,22 @@ class ReminderRecord(_Strict):
     source_id: NonEmptyStr
     kind: ReminderKind
     content_hash: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]  # sha256 hex
+    item_type: ItemType | None = Field(default=None, exclude_if=lambda v: v is None)  # M17; required for plan, timed, urgent
 
     @property
     def key(self) -> str:
         return reminder_key(self.source_type, self.source_id, self.fire_at)
+
+    @model_validator(mode="after")
+    def _plan_source_is_a_date(self) -> "ReminderRecord":
+        if self.source_type is SourceType.plan and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", self.source_id):
+            raise ValueError("a plan reminder's source_id must be its date (YYYY-MM-DD)")
+        allowed = _ITEM_TYPES.get(self.source_type, set())
+        if self.item_type is None and self.source_type in (SourceType.plan, SourceType.timed, SourceType.urgent):
+            raise ValueError(f"item_type is required for a {self.source_type.value} reminder")
+        if self.item_type is not None and self.item_type not in allowed:
+            raise ValueError(f"item_type doesn't fit a {self.source_type.value} reminder")
+        return self
 
 
 class LastRun(_Strict):
@@ -146,6 +181,11 @@ def load_state(data_dir: Path) -> State:
     path = data_dir / STATE_FILE
     if not path.exists():
         return State()
+    return read_state_file(path)
+
+
+def read_state_file(path: Path) -> State:
+    """Parse one state file (state.json or a backup of it). Raises StateError."""
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
@@ -182,9 +222,6 @@ _MARKER_RE = re.compile(
 )
 
 
-MARKER_TYPES = (SourceType.meeting, SourceType.task, SourceType.birthday, SourceType.brief)  # Phase 1 markers only
-
-
 def marker(kind: ReminderKind | str, key: str) -> str:
     """`[pa:<kind>:<key>]`, written into the notes of every reminder we create."""
     return f"[pa:{ReminderKind(kind).value}:{key}]"
@@ -215,9 +252,16 @@ def parse_marker(notes: str) -> Marker | None:
     return parsed if parsed.key == key else None
 
 
-def content_hash(kind: ReminderKind | str, key: str, title: str) -> str:
-    """What the reconciler compares to decide on an update. The key covers fire_at."""
-    return hashlib.sha256(f"{ReminderKind(kind).value}\n{key}\n{title}".encode()).hexdigest()
+def content_hash(kind: ReminderKind | str, key: str, title: str, *, fire_at: datetime | None = None, notes: str | None = None) -> str:
+    """What the reconciler compares to decide on an update.
+
+    Phase 1 reminders (notes = the `[pa:]` marker, `notes` None): kind, key and title; the key covers fire_at.
+    M17 reminders (clean notes, ARCHITECTURE §13.3): also the time and the notes, since a plan key has no time.
+    """
+    if notes is None:
+        return hashlib.sha256(f"{ReminderKind(kind).value}\n{key}\n{title}".encode()).hexdigest()
+    when = fire_at.isoformat() if fire_at else ""
+    return hashlib.sha256(f"{ReminderKind(kind).value}\n{key}\n{when}\n{title}\n{notes}".encode()).hexdigest()
 
 
 def clean_title(title: str) -> str:
@@ -231,7 +275,7 @@ def clean_title(title: str) -> str:
 
 class StateProblem(StrEnum):
     invalid = "state_invalid"
-    missing = "state_missing"  # no file, but the list already holds [pa:] items
+    missing = "state_missing"  # no file, but the list already holds reminders (FR-45)
     missing_unverified = "state_missing_unverified"  # no file and the list couldn't be read
 
 
@@ -266,14 +310,15 @@ def check_state(data_dir: Path, items: list | None, keep_copy: bool = True) -> S
     """Load state.json for a run. Never repairs or rebuilds anything (FR-23a).
 
     `items` is what "Agent Reminders" holds now, or None if it couldn't be read.
-    A missing file is a fresh start only when the list holds no [pa:] items.
+    A missing file is a fresh start only when the list is empty (FR-45: without
+    markers, any item may be one the agent created).
     `keep_copy=False` (dry run) skips the backup copy of an invalid file.
     """
     path = data_dir / STATE_FILE
     if not path.exists():
         if items is None:
             return StateCheck(None, StateProblem.missing_unverified)
-        if any(parse_marker(i.notes) for i in items):
+        if items:
             return StateCheck(None, StateProblem.missing)
         return StateCheck(State())
     try:
@@ -282,43 +327,41 @@ def check_state(data_dir: Path, items: list | None, keep_copy: bool = True) -> S
         return StateCheck(None, StateProblem.invalid, e.problems, _keep_invalid_copy(path) if keep_copy else None)
 
 
-# --- state rebuild (ARCHITECTURE §6.5) -------------------------------------------------------
+# --- state rebuild: restore from a backup (FR-45, ARCHITECTURE §13.3) ------------------------------
 
 
 @dataclass
-class RebuildPlan:
+class RestorePlan:
+    source: Path  # the backup restored from
     state: State
-    counts: dict[str, int]  # by source_type
-    unmarked: int  # items without a [pa:] marker: ignored, never touched
-    duplicates: int  # further items carrying a key already taken: ignored
+    counts: dict[str, int]  # tracked reminders kept, by source_type
+    dropped: int  # tracked reminders no longer in the list: left out
+    skipped_invalid: int  # newer backups that failed to load
 
 
-def plan_rebuild(items: list) -> RebuildPlan:
-    """Rebuild the reminders map from the [pa:] markers alone. `last_runs` starts empty."""
-    reminders: dict[str, ReminderRecord] = {}
-    unmarked = duplicates = 0
-    for item in sorted(items, key=lambda i: i.reminder_id):
-        m = parse_marker(item.notes)
-        if m is None:
-            unmarked += 1
-            continue
-        if m.key in reminders:
-            duplicates += 1
-            continue
-        title = clean_title(item.title)
-        reminders[m.key] = ReminderRecord(
-            reminder_id=item.reminder_id,
-            title=title,
-            fire_at=m.fire_at,
-            source_type=m.source_type,
-            source_id=m.source_id,
-            kind=m.kind,
-            content_hash=content_hash(m.kind, m.key, title),
-        )
-    counts = {t.value: sum(r.source_type is t for r in reminders.values()) for t in MARKER_TYPES}
-    return RebuildPlan(State(reminders=reminders), counts, unmarked, duplicates)
+def newest_valid_backup(data_dir: Path) -> tuple[Path, State, int] | None:
+    """The newest backup of state.json that loads, with the number of newer invalid ones; None if none loads."""
+    skipped = 0
+    for path in reversed(backups_of(data_dir / STATE_FILE)):
+        try:
+            return path, read_state_file(path), skipped
+        except (StateError, OSError):
+            skipped += 1
+    return None
 
 
-def write_rebuilt(data_dir: Path, plan: RebuildPlan) -> Path | None:
-    """Back up the current state.json (if any), then write the rebuilt one."""
-    return save_state(data_dir, plan.state)
+def plan_restore(data_dir: Path, item_ids: set[str]) -> RestorePlan | None:
+    """The newest valid backup, keeping only reminders whose IDs are still in the list. Writes nothing."""
+    found = newest_valid_backup(data_dir)
+    if found is None:
+        return None
+    path, state, skipped = found
+    kept = {k: r for k, r in state.reminders.items() if r.reminder_id in item_ids}
+    restored = state.model_copy(update={"reminders": kept})
+    counts = Counter(r.source_type.value for r in kept.values())
+    return RestorePlan(path, State.model_validate(restored.model_dump()), dict(sorted(counts.items())), len(state.reminders) - len(kept), skipped)
+
+
+def write_restored(data_dir: Path, state: State) -> Path | None:
+    """Back up the current state.json (if any), then write the restored (or fresh) one."""
+    return save_state(data_dir, state)

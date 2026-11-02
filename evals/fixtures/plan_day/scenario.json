@@ -1,0 +1,8 @@
+{
+  "description": "M17 plan (EVALS \u00a710.1): Monday 2026-11-02 08:00. Meetings before, during and after the brief time, an all-day event, a birthday today and one tomorrow; tasks timed (Notes and add), urgent (Notes and add), overdue (date and time), due tomorrow, due today, undated in job, plants, learning, shopping, a heading group (\"On watch\") and other. All invented.",
+  "extends": "base",
+  "now": "2026-11-02T08:00:00-08:00",
+  "tags": [
+    "plan_day"
+  ]
+}

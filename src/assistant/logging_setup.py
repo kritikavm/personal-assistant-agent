@@ -47,12 +47,12 @@ _STRING_FIELDS = {
     "event_id": _EVENT_ID,
     "source_id": _SOURCE_ID,
     "reminder_id": _REMINDER_ID,
-    "key": rf"(?:meeting|task|birthday|brief):{_SOURCE_ID}:{_DATETIME}",
+    "key": rf"(?:meeting|task|birthday|brief|timed):{_SOURCE_ID}:{_DATETIME}|plan:{_BRIEF_ID}",  # plan:<date> (M17)
     "error_code": r"[A-Za-z][A-Za-z0-9_]{0,63}",  # exception class names and fixed codes
     "date": r"\d{4}-\d{2}-\d{2}",
 }
 _LIST_FIELDS = {"fields": _FIELD_PATH, "field_paths": _FIELD_PATH}  # names, never values
-_INT_FIELDS = {"count", "duration_ms", "attempt", "step", "created", "updated", "deleted", "skipped", "kept", "forgotten", "missing", "unmarked", "duplicates"}
+_INT_FIELDS = {"count", "duration_ms", "attempt", "step", "created", "updated", "deleted", "skipped", "kept", "forgotten", "missing", "unmarked", "duplicates", "dropped", "skipped_invalid"}
 _BOOL_FIELDS = {"dry_run", "ok"}
 _MAX_LIST = 50
 
