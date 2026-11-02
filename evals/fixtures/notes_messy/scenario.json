@@ -1,0 +1,8 @@
+{
+  "description": "M17: messy writing: typos, bullets and checkbox marks, extra spaces, a one-word line, a heading with no colon ('buy'), two identical lines, emoji, 'not urgent' and 'urgently' (not urgent), a very long line (EVALS §10.1).",
+  "extends": "base",
+  "now": "2026-10-28T08:00:00-07:00",
+  "tags": [
+    "notes_messy"
+  ]
+}

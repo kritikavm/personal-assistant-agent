@@ -1,0 +1,8 @@
+{
+  "description": "M17: the inbox emptied except its title line (a sync glitch or a cleared note): the mass-removal guard holds the five tasks (PRD §12.7 Q2).",
+  "extends": "base",
+  "now": "2026-10-28T08:00:00-07:00",
+  "tags": [
+    "notes_mass_removal"
+  ]
+}

@@ -59,6 +59,9 @@ class Task(_Strict):
     created_at: AwareDatetime
     updated_at: AwareDatetime
     completed_at: AwareDatetime | None = None
+    # M17 (PRD FR-33, FR-34). Left out of the JSON at their defaults, so older files stay as they are.
+    source: Literal["cli", "notes"] = Field(default="cli", exclude_if=lambda v: v == "cli")
+    urgent: bool = Field(default=False, exclude_if=lambda v: v is False)
 
     @field_validator("deadline", mode="before")
     @classmethod

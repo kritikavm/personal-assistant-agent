@@ -1,7 +1,7 @@
 """Load eval/test scenarios from `evals/fixtures/<name>/` (EVALS §3).
 
 A scenario folder holds `scenario.json` and any of `preferences.yaml`,
-`calendar.json`, `tasks.json`, `completed_tasks.json`, `state.json`. With
+`calendar.json`, `tasks.json`, `completed_tasks.json`, `state.json`, `notes.json`. With
 `"extends": "<other>"`, missing files come from the other scenario, and
 `calendar_changes` / `task_changes` are applied on top.
 """
@@ -19,9 +19,10 @@ import yaml
 from assistant import config
 from assistant.schemas import Preferences
 from tests.fakes.calendar import FixtureCalendarClient
+from tests.fakes.notes import FakeNotes
 
 FIXTURES = Path(__file__).resolve().parents[2] / "evals" / "fixtures"
-FILES = ("preferences.yaml", "calendar.json", "tasks.json", "completed_tasks.json", "state.json")
+FILES = ("preferences.yaml", "calendar.json", "tasks.json", "completed_tasks.json", "state.json", "notes.json")
 
 
 @dataclass
@@ -36,6 +37,7 @@ class Scenario:
     tasks: list[dict[str, Any]]
     completed: dict[str, list[dict[str, Any]]]
     state: dict[str, Any] | None = None
+    notes: dict[str, Any] | None = None  # M17: {"reads": [...]} for FakeNotes
     preferences: Preferences = field(init=False)
 
     def __post_init__(self) -> None:
@@ -53,6 +55,12 @@ class Scenario:
             today=self.today,
             available=self.calendar_available,
         )
+
+    def notes_client(self) -> FakeNotes:
+        """The scenario's notes, or an empty inbox when it has none."""
+        if self.notes is None:
+            return FakeNotes.from_fixture({"reads": [{"notes": [{"id": "x-coredata://FAKE/ICNote/p0", "text": "Agent Inbox"}]}]})
+        return FakeNotes.from_fixture(copy.deepcopy(self.notes))
 
     def write_data_dir(self, path: Path) -> Path:
         """Write the scenario's files into a fresh data folder (700/600), never `data/`."""
@@ -131,4 +139,5 @@ def load(name: str) -> Scenario:
         tasks=tasks,
         completed=json.loads(files.get("completed_tasks.json", "{}")),
         state=json.loads(files["state.json"]) if "state.json" in files else None,
+        notes=json.loads(files["notes.json"]) if "notes.json" in files else None,
     )

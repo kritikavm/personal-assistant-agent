@@ -1,0 +1,20 @@
+{
+  "reads": [
+    {
+      "notes": [
+        {
+          "id": "x-coredata://FAKE-STORE/ICNote/p1",
+          "text": "Agent Inbox\nbook dentist\nrenew passport\nbuy printer ink\ncall the landlord\nplan weekend hike"
+        }
+      ]
+    },
+    {
+      "notes": [
+        {
+          "id": "x-coredata://FAKE-STORE/ICNote/p1",
+          "text": "Agent Inbox"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "description": "M17: Notes can't be used (FR-35), one read per case: access denied, inbox missing, inbox not unique, read error (a locked note reads as an error).",
+  "extends": "base",
+  "now": "2026-10-28T08:00:00-07:00",
+  "tags": [
+    "notes_unavailable"
+  ]
+}

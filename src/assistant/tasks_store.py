@@ -77,7 +77,8 @@ def backups_of(path: Path) -> list[Path]:
     folder = path.parent / BACKUPS_DIR
     if not folder.is_dir():
         return []
-    return sorted(p for p in folder.glob(f"{_backup_prefix(path)}*.json") if p.is_file())
+    invalid = f"{path.stem}-invalid-"  # copies of a bad state.json (FR-23a) are kept apart, never rotated
+    return sorted(p for p in folder.glob(f"{_backup_prefix(path)}*.json") if p.is_file() and not p.name.startswith(invalid))
 
 
 def backup(path: Path) -> Path | None:

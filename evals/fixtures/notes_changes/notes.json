@@ -1,0 +1,24 @@
+{
+  "reads": [
+    {
+      "notes": [
+        {
+          "id": "x-coredata://FAKE-STORE/ICNote/p1",
+          "text": "Agent Inbox\ndraft cover leter\ncall the bank\nmilk\nmilk\n\nerrands\npost office"
+        },
+        {
+          "id": "x-coredata://FAKE-STORE/ICNote/p2",
+          "text": "Task pick up dry cleaning"
+        }
+      ]
+    },
+    {
+      "notes": [
+        {
+          "id": "x-coredata://FAKE-STORE/ICNote/p1",
+          "text": "Agent Inbox\ndraft cover letter\nmilk\nurgent book flight\n\nerrands\npost office\ncall the bank"
+        }
+      ]
+    }
+  ]
+}

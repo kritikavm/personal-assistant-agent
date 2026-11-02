@@ -1,7 +1,9 @@
-"""`state.json`: reminders the agent created and the last runs (ARCHITECTURE §5).
+"""`state.json`: reminders the agent created, the last runs, and the Notes inbox lines (ARCHITECTURE §5, §13.3).
 
 The file is untrusted on load (S-17): anything that doesn't match the schema
 exactly is rejected, never guessed at. A missing file is a fresh start.
+Version 1 files (before M17) load as version 2 with an empty inbox; every save
+writes version 2 and first keeps a copy of the old file in `backups/` (FR-45).
 """
 
 import hashlib
@@ -9,7 +11,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Literal
@@ -21,7 +23,8 @@ from assistant.schemas import NonEmptyStr, _Strict
 from assistant.tasks_store import BACKUPS_DIR, atomic_write_json, backup
 
 STATE_FILE = "state.json"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+READABLE_VERSIONS = (1, 2)
 TITLE_MAX = 200
 
 
@@ -30,6 +33,10 @@ class SourceType(StrEnum):
     task = "task"
     birthday = "birthday"
     brief = "brief"
+    # M17 (ARCHITECTURE §13.3)
+    plan = "plan"
+    timed = "timed"
+    urgent = "urgent"
 
 
 class ReminderKind(StrEnum):
@@ -67,10 +74,37 @@ class LastRun(_Strict):
     status: RunStatus
 
 
+LineKey = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]  # sha256 hex, never note text
+
+
+class InboxLineKind(StrEnum):
+    task = "task"
+    heading = "heading"
+    not_task = "not_task"
+
+
+class InboxLine(_Strict):
+    """A Notes line already imported (FR-31). Its key is a hash; no text is stored."""
+
+    kind: InboxLineKind
+    task_id: NonEmptyStr | None = None
+    note_id: NonEmptyStr
+    first_seen: date
+
+    @model_validator(mode="after")
+    def _task_id_only_for_tasks(self) -> "InboxLine":
+        if (self.kind is InboxLineKind.task) != (self.task_id is not None):
+            raise ValueError("task_id is required for a task line and not allowed otherwise")
+        return self
+
+
 class State(_Strict):
-    schema_version: Literal[1] = SCHEMA_VERSION
+    schema_version: Literal[2] = SCHEMA_VERSION
     reminders: dict[str, ReminderRecord] = {}
     last_runs: dict[Literal["scheduled", "manual"], LastRun] = Field(default_factory=dict)
+    inbox: dict[LineKey, InboxLine] = {}
+    pending_removals: list[LineKey] = []  # held back by the mass-removal guard (PRD §12.7 Q2)
+    urgent_checks: dict[date, list[time]] = {}  # re-check times already run, by day (FR-41)
 
     @model_validator(mode="after")
     def _keys_match_records(self) -> "State":
@@ -80,6 +114,11 @@ class State(_Strict):
         ids = [r.reminder_id for r in self.reminders.values()]
         if len(set(ids)) != len(ids):
             raise ValueError("reminders: the same reminder_id appears under more than one key")
+        if any(k not in self.inbox for k in self.pending_removals) or len(set(self.pending_removals)) != len(self.pending_removals):
+            raise ValueError("pending_removals: every key must be a known inbox line, once")
+        task_ids = [e.task_id for e in self.inbox.values() if e.task_id is not None]
+        if len(set(task_ids)) != len(task_ids):
+            raise ValueError("inbox: the same task_id appears under more than one line")
         return self
 
 
@@ -96,7 +135,7 @@ def _field_paths(err: ValidationError) -> list[str]:
     lines = []
     for e in err.errors():
         loc = list(e["loc"])
-        if len(loc) > 1 and loc[0] in ("reminders", "last_runs"):
+        if len(loc) > 1 and loc[0] in ("reminders", "last_runs", "inbox", "urgent_checks"):
             loc[1] = "*"
         field = ".".join(str(part) for part in loc) or "state"
         lines.append(f"{field}: {e['msg'].removeprefix('Value error, ')}")
@@ -111,18 +150,28 @@ def load_state(data_dir: Path) -> State:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
         raise StateError([f"{STATE_FILE}: not valid JSON ({e.__class__.__name__})"]) from None
-    if isinstance(raw, dict) and raw.get("schema_version") != SCHEMA_VERSION:
-        raise StateError([f"{STATE_FILE}: schema_version must be {SCHEMA_VERSION}"])
+    if isinstance(raw, dict):
+        if raw.get("schema_version") not in READABLE_VERSIONS:
+            raise StateError([f"{STATE_FILE}: schema_version must be 1 or 2"])
+        if raw["schema_version"] == 1:
+            if any(k in raw for k in ("inbox", "pending_removals", "urgent_checks")):
+                raise StateError([f"{STATE_FILE}: version 1 has no inbox fields"])
+            raw = {**raw, "schema_version": SCHEMA_VERSION}
     try:
         return State.model_validate(raw)
     except ValidationError as e:
         raise StateError([f"{STATE_FILE}: {p}" for p in _field_paths(e)]) from None
 
 
-def save_state(data_dir: Path, state: State) -> None:
-    """Validate again, then write atomically with mode 600."""
+def save_state(data_dir: Path, state: State) -> Path | None:
+    """Validate again, back up the current file (FR-45), then write atomically with mode 600.
+
+    Returns the backup's path, or None when there was no file yet.
+    """
     checked = State.model_validate(state.model_dump())
+    saved = backup(data_dir / STATE_FILE)
     atomic_write_json(data_dir / STATE_FILE, checked.model_dump(mode="json"))
+    return saved
 
 
 # --- [pa:] marker (ARCHITECTURE §5) ---------------------------------------------------
@@ -131,6 +180,9 @@ _MARKER_RE = re.compile(
     r"\[pa:(default|extra):((meeting|task|birthday|brief):([^\s\[\]]+?):"
     r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}))\]"
 )
+
+
+MARKER_TYPES = (SourceType.meeting, SourceType.task, SourceType.birthday, SourceType.brief)  # Phase 1 markers only
 
 
 def marker(kind: ReminderKind | str, key: str) -> str:
@@ -263,12 +315,10 @@ def plan_rebuild(items: list) -> RebuildPlan:
             kind=m.kind,
             content_hash=content_hash(m.kind, m.key, title),
         )
-    counts = {t.value: sum(r.source_type is t for r in reminders.values()) for t in SourceType}
+    counts = {t.value: sum(r.source_type is t for r in reminders.values()) for t in MARKER_TYPES}
     return RebuildPlan(State(reminders=reminders), counts, unmarked, duplicates)
 
 
 def write_rebuilt(data_dir: Path, plan: RebuildPlan) -> Path | None:
     """Back up the current state.json (if any), then write the rebuilt one."""
-    saved = backup(data_dir / STATE_FILE)
-    save_state(data_dir, plan.state)
-    return saved
+    return save_state(data_dir, plan.state)

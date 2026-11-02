@@ -4,6 +4,16 @@ Newest entry at the top. No secrets, tokens or personal data.
 
 ---
 
+## 2026-11-02 · M17 design and step 1 (Notes inbox groundwork)
+
+- Docs (2026-10-30, `c435041`): M17 designed in PRD §12 (FR-27–FR-45, S-21–S-24, decisions Q1–Q16), ARCHITECTURE §13, SECURITY §13 (new Automation → Notes permission, read-only in code) and EVALS §10; M17 added to the plan in 6 steps. Decisions: headings map to a category when obvious, otherwise stay their own group; the unclear group shows as "Others"; birthday reminders stay at 20:00 the evening before.
+- Step 1 built (no AI, no Notes, nothing installed, no real note read): Task `source` / `urgent` (left out of the JSON at their defaults, so Phase 1 output is unchanged); `state.json` version 2 (v1 migrates on load, backup on every save, invalid copies never rotated); `inbox.py` (lines, hash line keys, Task-note word rule, heading scope, urgent and "by <time>" parsing, removals and the mass-removal guard); Notes interface and status types; fake Notes client with no write methods; 7 invented `notes_*` fixtures. 16/16 mutation checks caught.
+- Review (2026-11-02): approved with one change: without am/pm, only 13:00–23:59 counts as a time ("by 7:30" sets no deadline). Parsing rules, the FR-44 cleanup via the normal reconcile, and the deferred items (heading style hint in step 5, `plan_day` in step 2, `notes_injection` in the injection set in step 3) recorded in ARCHITECTURE §13. pytest 925 passed, 1 skipped.
+- Effect on the live run: `state.json` is now written as version 2 with a backup in `backups/` on each save; nothing else changes until the switch-over (step 6).
+- Next: M17 step 2 (plan builder), when the user asks.
+
+---
+
 ## 2026-10-22 · V1 published
 
 - Added the GitHub remote; the user pushed `main` (37 commits, gitleaks pre-push clean) to https://github.com/kritikavm/personal-assistant-agent and made the repository public. README and Mermaid diagram render; no `data/` in the repo.

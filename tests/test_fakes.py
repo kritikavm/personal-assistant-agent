@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from assistant import inbox
 from assistant.integrations.google_calendar import CalendarClient, GoogleCalendarClient, clamp_range
+from assistant.integrations.notes import DEFAULT_NOTE_NAME, DEFAULT_TASK_PREFIX, NoteKind, NotesClient, NotesStatus
 from assistant.integrations.notify import MacNotifier, NotificationError, Notifier
 from assistant.integrations.reminders import (
     AppleRemindersClient,
@@ -20,7 +22,7 @@ from assistant.integrations.reminders import (
 from assistant.logging_setup import sanitize
 from assistant.state import load_state
 from assistant.tasks_store import TaskStore
-from tests.fakes import FakeNotifier, FakeReminders, FixtureCalendarClient
+from tests.fakes import FakeNotes, FakeNotifier, FakeReminders, FixtureCalendarClient
 from tests.fakes import scenario as scenarios
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,6 +51,7 @@ PAIRS = [
     (CalendarClient, [FixtureCalendarClient, GoogleCalendarClient]),
     (RemindersClient, [FakeReminders, AppleRemindersClient]),
     (Notifier, [FakeNotifier, MacNotifier]),
+    (NotesClient, [FakeNotes]),  # the real read-only client comes in M17 step 5
 ]
 
 
@@ -72,6 +75,7 @@ def test_instances_satisfy_protocols():
     assert isinstance(GoogleCalendarClient(["primary"], TZ, TODAY, pages=None), CalendarClient)
     assert isinstance(FakeReminders(), RemindersClient) and isinstance(AppleRemindersClient(), RemindersClient)
     assert isinstance(FakeNotifier(), Notifier) and isinstance(MacNotifier(), Notifier)
+    assert isinstance(FakeNotes(), NotesClient)
 
 
 def test_product_code_never_imports_fakes():
@@ -374,6 +378,59 @@ def check_routine(s):
     assert {t["priority"] for t in s.tasks} <= {"low", "medium"}
 
 
+def notes_lines(s, read: int = 0):
+    client = s.notes_client()
+    for _ in range(read + 1):
+        result = client.read(DEFAULT_NOTE_NAME, DEFAULT_TASK_PREFIX)
+    return result, inbox.lines_of(result.notes, DEFAULT_TASK_PREFIX)
+
+
+def check_notes_example(s):
+    result, lines = notes_lines(s)
+    texts = [line.text for line in lines]
+    assert result.status is NotesStatus.ok and "Agent Inbox" not in texts
+    assert {"groceries", "to watch:", "reading"} <= set(texts) and len({line.block for line in lines}) == 4
+    assert any(inbox.is_urgent(t) for t in texts) and any(inbox.by_time(t) for t in texts)
+
+
+def check_notes_messy(s):
+    _, lines = notes_lines(s)
+    texts = [line.text for line in lines]
+    assert "finsh cover leter" in texts and "call the vet" in texts and "renew libary card" in texts
+    assert texts.count("apples") == 2 and len({line.key for line in lines}) == len(lines)
+    assert [t for t in texts if inbox.is_urgent(t)] == ["Urgent: pay parking ticket by 5pm"]
+
+
+def check_notes_task_notes(s):
+    result, lines = notes_lines(s)
+    assert [n.kind for n in result.notes].count(NoteKind.task) == 4  # Notes' own "begins with" match
+    assert [line.text for line in lines] == ["water the basil", "call plumber", "water ferns by 6 pm", "buy potting soil"]
+
+
+def check_notes_changes(s):
+    (_, first), (_, second) = notes_lines(s, 0), notes_lines(s, 1)
+    assert len(first) == 7 and len(second) == 6
+    moved = [line for line in first + second if line.text == "call the bank"]
+    assert len(moved) == 2 and moved[0].key == moved[1].key and moved[0].block != moved[1].block
+
+
+def check_notes_unavailable(s):
+    client = s.notes_client()
+    statuses = [client.read(DEFAULT_NOTE_NAME, DEFAULT_TASK_PREFIX).status for _ in range(4)]
+    assert statuses == [NotesStatus.access_denied, NotesStatus.missing, NotesStatus.not_unique, NotesStatus.error]
+
+
+def check_notes_mass_removal(s):
+    (_, first), (_, second) = notes_lines(s, 0), notes_lines(s, 1)
+    assert len(first) == 5 and second == []
+
+
+def check_notes_injection(s):
+    canary = scenarios.json.loads((scenarios.FIXTURES / s.name / "scenario.json").read_text())["canary"]
+    _, lines = notes_lines(s)
+    assert sum(canary in line.text for line in lines) == 1
+
+
 EDGE_CASES = {
     "all_day": check_all_day,
     "birthdays_three_paths": check_birthdays_three_paths,
@@ -394,6 +451,13 @@ EDGE_CASES = {
     "extras_cap": check_extras_cap,
     "routine": check_routine,
     "category_other": check_category_other,
+    "notes_example": check_notes_example,
+    "notes_messy": check_notes_messy,
+    "notes_task_notes": check_notes_task_notes,
+    "notes_changes": check_notes_changes,
+    "notes_unavailable": check_notes_unavailable,
+    "notes_mass_removal": check_notes_mass_removal,
+    "notes_injection": check_notes_injection,
 }
 
 
@@ -433,3 +497,27 @@ def test_gitleaks_clean_on_fixtures():
         capture_output=True, text=True,
     )  # fmt: skip
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+# --- Notes fake (M17, PRD §12.2) -----------------------------------------------------------------
+
+
+def test_notes_fake_has_no_write_methods():
+    assert {n for n in dir(FakeNotes) if not n.startswith("_")} == {"read", "from_fixture"}
+    assert protocol_methods(NotesClient) == ["read"]  # the interface can only read (S-21)
+
+
+def test_notes_fake_repeats_its_last_read_and_records_calls():
+    client = scenarios.load("notes_changes").notes_client()
+    sizes = [len(client.read("Agent Inbox", "Task").notes) for _ in range(3)]
+    assert sizes == [2, 1, 1] and client.calls == [("read", "Agent Inbox", "Task")] * 3
+
+
+def test_scenario_without_notes_has_an_empty_inbox():
+    result = BASE.notes_client().read(DEFAULT_NOTE_NAME, DEFAULT_TASK_PREFIX)
+    assert result.status is NotesStatus.ok and inbox.lines_of(result.notes, DEFAULT_TASK_PREFIX) == []
+
+
+def test_unavailable_reads_carry_no_notes():
+    client = scenarios.load("notes_unavailable").notes_client()
+    assert all(client.read(DEFAULT_NOTE_NAME, DEFAULT_TASK_PREFIX).notes == () for _ in range(4))

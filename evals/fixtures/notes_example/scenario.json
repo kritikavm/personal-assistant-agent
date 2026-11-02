@@ -1,0 +1,8 @@
+{
+  "description": "M17: the user's note structure with made-up headings and items: loose lines (one job-related), a 'groceries' block (maps to shopping), a 'to watch:' block (its own group), a 'reading' block, one timed and one urgent line (EVALS §10.1).",
+  "extends": "base",
+  "now": "2026-10-28T08:00:00-07:00",
+  "tags": [
+    "notes_example"
+  ]
+}

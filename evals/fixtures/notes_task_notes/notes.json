@@ -1,0 +1,37 @@
+{
+  "reads": [
+    {
+      "notes": [
+        {
+          "id": "x-coredata://FAKE-STORE/ICNote/p1",
+          "text": "Agent Inbox\nwater the basil"
+        },
+        {
+          "id": "x-coredata://FAKE-STORE/ICNote/p2",
+          "text": "Task call plumber"
+        },
+        {
+          "id": "x-coredata://FAKE-STORE/ICNote/p3",
+          "text": "Task: water ferns by 6 pm\nbuy potting soil"
+        },
+        {
+          "id": "x-coredata://FAKE-STORE/ICNote/p4",
+          "text": "Tasks for trip\npack charger"
+        },
+        {
+          "id": "x-coredata://FAKE-STORE/ICNote/p5",
+          "text": "Taskforce notes\nagenda draft"
+        },
+        {
+          "id": "x-coredata://FAKE-STORE/ICNote/p6",
+          "text": "Task old deleted thing",
+          "folder": "Recently Deleted"
+        },
+        {
+          "id": "x-coredata://FAKE-STORE/ICNote/p7",
+          "text": "Shopping ideas\nnew umbrella"
+        }
+      ]
+    }
+  ]
+}

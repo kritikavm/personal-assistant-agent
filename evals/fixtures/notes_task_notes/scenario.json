@@ -1,0 +1,8 @@
+{
+  "description": "M17: the inbox plus two Watch-style 'Task' notes, and decoys that must be ignored: 'Tasks for trip', 'Taskforce notes', a Task note in Recently Deleted (PRD §12.7 Q1).",
+  "extends": "base",
+  "now": "2026-10-28T08:00:00-07:00",
+  "tags": [
+    "notes_task_notes"
+  ]
+}

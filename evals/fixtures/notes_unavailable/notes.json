@@ -1,0 +1,30 @@
+{
+  "reads": [
+    {
+      "status": "access_denied"
+    },
+    {
+      "notes": [
+        {
+          "id": "x-coredata://FAKE-STORE/ICNote/p2",
+          "text": "Some other note\nnot ours"
+        }
+      ]
+    },
+    {
+      "notes": [
+        {
+          "id": "x-coredata://FAKE-STORE/ICNote/p1",
+          "text": "Agent Inbox\nfirst copy"
+        },
+        {
+          "id": "x-coredata://FAKE-STORE/ICNote/p3",
+          "text": "Agent Inbox\nsecond copy"
+        }
+      ]
+    },
+    {
+      "status": "error"
+    }
+  ]
+}
