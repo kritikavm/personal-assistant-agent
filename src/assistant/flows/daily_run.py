@@ -133,10 +133,10 @@ _BLOCKED = {
 }
 
 
-def notes_gap(problem: str, prefs: Preferences) -> str:
-    """The data gap for a Notes inbox that wasn't read or used (FR-35)."""
+def notes_problem(problem: str, prefs: Preferences) -> str:
+    """Why the Notes inbox wasn't read or used, with the fix (FR-35). Shared by the brief and `doctor`."""
     name = prefs.notes_inbox.note_name
-    why = {
+    return {
         NotesStatus.access_denied.value: "access to Notes is denied (System Settings → Privacy & Security → Automation → allow Notes)",
         NotesStatus.missing.value: f'no note is named "{name}"; create one with "{name}" as its first line',
         NotesStatus.not_unique.value: f'more than one note is named "{name}"; rename the extra ones',
@@ -144,7 +144,11 @@ def notes_gap(problem: str, prefs: Preferences) -> str:
         "tasks_unavailable": "tasks.json couldn't be read",
         "state_unavailable": "state.json couldn't be used",
     }.get(problem, problem)
-    return f"Notes inbox not read: {why}. Nothing was imported or marked done from Notes."
+
+
+def notes_gap(problem: str, prefs: Preferences) -> str:
+    """The data gap for a Notes inbox that wasn't read or used (FR-35)."""
+    return f"Notes inbox not read: {notes_problem(problem, prefs)}. Nothing was imported or marked done from Notes."
 
 
 def degraded(snap: Snapshot, blocked: str | None) -> bool:

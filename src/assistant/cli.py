@@ -17,7 +17,7 @@ from assistant.agent import runner
 from assistant.agent.tools import UNAVAILABLE, QueuedChange, Snapshot, calendar_window
 from assistant.flows.ask import Source, apply_change, ask, when_text
 from assistant.flows.capture import capture
-from assistant.flows.daily_run import NOTIFY_TITLE, RunResult, daily_run, failure_text
+from assistant.flows.daily_run import NOTIFY_TITLE, RunResult, daily_run, failure_text, notes_problem
 from assistant.guard import (
     BillingCredentialError,
     CalendarAccess,
@@ -34,6 +34,8 @@ from assistant.guard import (
 )
 from assistant.integrations import google_auth
 from assistant.integrations.google_calendar import CalendarClient, GoogleCalendarClient, GoogleEventsPages
+from assistant.inbox import is_task_note, lines_of
+from assistant.integrations.notes import MacNotesClient, NoteKind, NotesClient, NotesStatus
 from assistant.integrations.notify import MacNotifier, Notifier
 from assistant.integrations.reminders import (
     AGENT_LIST,
@@ -44,7 +46,7 @@ from assistant.integrations.reminders import (
     RemindersScriptError,
 )
 from assistant.logging_setup import BRIEFS_DIR, RunLog
-from assistant.state import STATE_FILE, RestorePlan, State, check_state, plan_restore, write_restored
+from assistant.state import STATE_FILE, RestorePlan, State, check_state, load_state, plan_restore, write_restored
 from assistant.schemas import CalendarResult, Preferences, Priority, Task, TaskStatus
 from assistant.tasks_store import TaskStore, TaskStoreError, parse_deadline
 
@@ -147,6 +149,8 @@ def doctor() -> None:
 
     for line in _reminders_lines(data_dir):
         typer.echo(line)
+    for line in _notes_lines(data_dir, prefs):
+        typer.echo(line)
     typer.echo(_schedule_line(prefs))
 
     raise typer.Exit(code=1 if errors else 0)
@@ -186,7 +190,32 @@ def _schedule_line(prefs) -> str:
     return f"OK    Schedule: launchd runs `assistant run scheduled` daily at {current.hour:02d}:{current.minute:02d}"
 
 
-def _retry_timeout_once(call):
+def _notes_lines(data_dir: Path, prefs) -> list[str]:
+    """The Notes inbox as a run would read it (FR-27, FR-28, FR-35). Counts only: no note text is printed."""
+    if prefs is None:
+        return ["WARN  Notes: not checked (preferences are invalid)"]
+    cfg = prefs.notes_inbox
+    if not cfg.enabled:
+        return ["OK    Notes: inbox turned off in preferences (notes_inbox.enabled: false)"]
+    try:
+        read = _retry_timeout_once(lambda: notes_client().read(cfg.note_name, cfg.task_note_prefix), "Notes")
+    except Exception as e:  # noqa: BLE001 - osascript trouble: report it, never guess
+        return [f"WARN  Notes: couldn't check ({e.__class__.__name__}); runs import nothing from Notes until this works"]
+    if read.status is not NotesStatus.ok:
+        return [f"WARN  Notes: {notes_problem(read.status.value, prefs)}; runs import nothing from Notes until this is fixed"]
+    lines = lines_of(read.notes, cfg.task_note_prefix)
+    tasks = sum(1 for n in read.notes if n.kind is NoteKind.task and n.text.strip() and is_task_note(n.text.splitlines()[0], cfg.task_note_prefix))
+    out = [f'OK    Notes: "{cfg.note_name}" found (one note), {tasks} Task note(s), {len(lines)} line(s); read-only']
+    try:
+        pending = len(load_state(data_dir).pending_removals)
+    except Exception:  # noqa: BLE001 - state.json problems are reported on the Reminders line
+        pending = 0
+    if pending:
+        out.append(f"WARN  Notes: {pending} removed line(s) held back by the mass-removal guard; nothing is marked done until you accept them")
+    return out
+
+
+def _retry_timeout_once(call, app: str = "Reminders"):
     """`doctor` only: a timeout is often macOS's permission popup still waiting for an answer, so try once more.
 
     Runs don't retry: a scheduled run has nobody to answer the popup (ARCHITECTURE §8).
@@ -194,7 +223,7 @@ def _retry_timeout_once(call):
     try:
         return call()
     except subprocess.TimeoutExpired:
-        typer.echo("      Reminders didn't answer in time; if macOS is asking for permission, answer it. Trying once more...")
+        typer.echo(f"      {app} didn't answer in time; if macOS is asking for permission, answer it. Trying once more...")
         return call()
 
 
@@ -381,6 +410,11 @@ def tasks_delete(
 def reminders_client() -> RemindersClient:
     """The Reminders client. Tests replace this with the fake."""
     return AppleRemindersClient()
+
+
+def notes_client() -> NotesClient:
+    """The read-only Notes client, used by `doctor` only until the switch-over (M17 step 6). Tests replace it."""
+    return MacNotesClient()
 
 
 @state_app.command("rebuild")

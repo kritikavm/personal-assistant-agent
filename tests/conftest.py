@@ -38,14 +38,15 @@ def keychain(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_osascript(monkeypatch):
-    """No test runs osascript against the real Reminders app or Notification Center."""
-    from assistant.integrations import notify, reminders
+    """No test runs osascript against the real Reminders app, Notes or Notification Center."""
+    from assistant.integrations import notes, notify, reminders
 
     def blocked(args):
         raise AssertionError("tests must not run osascript")
 
     monkeypatch.setattr(reminders, "run_osascript", blocked)
     monkeypatch.setattr(notify, "run_osascript", blocked)
+    monkeypatch.setattr(notes, "run_osascript", blocked)
 
 
 @pytest.fixture(autouse=True)
@@ -60,3 +61,12 @@ def no_launchd(monkeypatch, tmp_path_factory):
     home = tmp_path_factory.mktemp("home")
     monkeypatch.setattr(cli, "schedule_home", lambda: home)
     return home
+
+
+@pytest.fixture(autouse=True)
+def fake_notes_for_doctor(monkeypatch):
+    """`doctor` reads Notes; by default it finds an empty "Agent Inbox" note (title line only)."""
+    from assistant import cli
+    from tests.fakes.notes import FakeNote, FakeNotes, FakeRead
+
+    monkeypatch.setattr(cli, "notes_client", lambda: FakeNotes([FakeRead(notes=(FakeNote("x-coredata://FAKE/ICNote/p0", "Agent Inbox"),))]))

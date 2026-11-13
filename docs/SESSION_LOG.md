@@ -4,6 +4,14 @@ Newest entry at the top. No secrets, tokens or personal data.
 
 ---
 
+## 2026-11-12 · M17 step 5 (real Notes reader, read-only)
+
+- Review decisions: HTML heading hint deferred (the script doesn't read `body`; only the ":" rule); Recently Deleted by folder name (English Mac); live check with a counts-only script, not `doctor`; step 5 before step 4. Step 6 note added: check whether Terminal's Notes permission covers the launchd job.
+- Built: `MacNotesClient` with one fixed `READ_SCRIPT` (argv, `whose` filters, inbox counted before any text is read, locked note → error, Q1 word rule also inside Notes, separators replaced, UTF-8); `doctor` Notes line (counts only, shared `notes_problem` text, held-back removals); safety test 11 codebase scan (one module, one script, no write words, `set` on locals only) tested against 12 planted writes. pytest 1165 passed, 1 skipped; 15/15 mutation checks caught after two weak tests were tightened.
+- Process slips (told to the user): a failed stash wasn't stopped on (files restored from a scratchpad copy, verified byte for byte), and one restore used `git checkout stash@{0} -- <file>` (tree verified identical). CLAUDE.md rule extended: if the backup step fails, stop; restore only by copying.
+
+---
+
 ## 2026-11-12 · M17 step 3 evals
 
 - 20 sessions on prompt `DAILY_M17`, code `bebef9b`, no failed sessions: inbox 16/16 (kind 104/104, category 83/83, wording and coverage 100%, nothing re-imported; one retry in case 12), injection case 8 pass, failure case 7 pass, repeat case 2 pass (2 runs).
