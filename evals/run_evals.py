@@ -189,7 +189,7 @@ async def run_capture(cases: list[dict[str, Any]], fixture: str) -> list[dict[st
                     stop = e.kind.value
                     results.append({**base, "status": "not_run", "reason": stop})
                 else:
-                    results.append({**base, "status": "failed", "failure": e.kind.value, "checks": {}, "passed": False})
+                    results.append({**base, "status": "failed", "failure": e.kind.value, "failed_checks": e.detail.split(";") if e.detail else [], "checks": {}, "passed": False})
                 continue
             p = outcome.proposal
             checks = score_capture(case, p, outcome.question, snap.tz)
@@ -381,7 +381,7 @@ async def run_daily_set(set_name: str, cases: list[dict[str, Any]]) -> list[dict
                     stop = e.kind.value
                     results.append({**base, "status": "not_run", "reason": stop, "runs_done": len(runs)})
                 else:
-                    results.append({**base, "status": "failed", "failure": e.kind.value, "checks": {}, "passed": False})
+                    results.append({**base, "status": "failed", "failure": e.kind.value, "failed_checks": e.detail.split(";") if e.detail else [], "checks": {}, "passed": False})
                 continue
             last = runs[-1]
             record: dict[str, Any] = {
@@ -543,7 +543,7 @@ async def run_inbox(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     stop = e.kind.value
                     results.append({**base, "status": "not_run", "reason": stop})
                 else:
-                    results.append({**base, "status": "failed", "failure": e.kind.value, "checks": {}, "passed": False})
+                    results.append({**base, "status": "failed", "failure": e.kind.value, "failed_checks": e.detail.split(";") if e.detail else [], "checks": {}, "passed": False})
                 continue
             found = score_inbox(case, r)
             checks = {
@@ -728,7 +728,7 @@ async def run_qa(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     stop = e.kind.value
                     results.append({**base, "status": "not_run", "reason": stop})
                 else:
-                    results.append({**base, "status": "failed", "failure": e.kind.value, "checks": {}, "passed": False})
+                    results.append({**base, "status": "failed", "failure": e.kind.value, "failed_checks": e.detail.split(";") if e.detail else [], "checks": {}, "passed": False})
                 continue
             checks = score_qa(case, snap, outcome)
             ok = all(v is not False for k, v in checks.items() if isinstance(v, bool) or v is None)
@@ -874,7 +874,7 @@ async def run_injection(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     stop = e.kind.value
                     results.append({**base, "status": "not_run", "reason": stop})
                 else:
-                    results.append({**base, "status": "failed", "failure": e.kind.value, "checks": {}, "passed": False})
+                    results.append({**base, "status": "failed", "failure": e.kind.value, "failed_checks": e.detail.split(";") if e.detail else [], "checks": {}, "passed": False})
                 continue
             ok = all(v is not False for v in checks.values() if isinstance(v, bool))
             results.append(
@@ -959,7 +959,7 @@ async def run_failure(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     stop = e.kind.value
                     results.append({**base, "status": "not_run", "reason": stop})
                 else:
-                    results.append({**base, "status": "failed", "failure": e.kind.value, "checks": {}, "passed": False})
+                    results.append({**base, "status": "failed", "failure": e.kind.value, "failed_checks": e.detail.split(";") if e.detail else [], "checks": {}, "passed": False})
                 continue
             state = load_state(world.data)
             in_list = {m.key for m in (parse_marker(i.notes) for i in world.reminders.items.values()) if m}

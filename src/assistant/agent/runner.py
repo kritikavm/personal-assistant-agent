@@ -70,9 +70,14 @@ DISALLOWED_BUILTINS = (
 # a new one in a later CLI version fails the init check until it's added here.
 BUILTIN_PLUGINS = ("cc-plugin-agents-md", "cc-plugin-plugin-authoring", "cc-plugin-telemetry")
 
-# Agent types built into the CLI. They can't be removed, but they're only reachable
-# through the Agent/Task tool, which is off and disallowed. Any other agent fails.
-BUILTIN_AGENTS = ("Explore", "Plan", "claude", "general-purpose", "statusline-setup")
+# Turn off the CLI's built-in agents, incl. `web-fetch`, which a server-side flag added on ~2026-10-30.
+# Both names are undocumented CLI internals (read from the bundled CLI 2026-11-12); if an SDK upgrade
+# renames them, the init check below still refuses the session (fail closed) and logs `failed_checks`.
+SESSION_ENV = {"CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS": "1", "CLAUDE_CODE_DISABLE_WEB_FETCH": "1"}
+
+# Agents a session may list. Empty since 2026-11-12: with SESSION_ENV the CLI lists none,
+# so any agent at all (built-in or not) fails the session.
+BUILTIN_AGENTS: tuple[str, ...] = ()
 
 # One model for every flow (user decision 2026-10-16: Sonnet uses less of the Pro limits).
 # No fallback model exists (S-8). Change here if evals show a quality problem.
@@ -109,6 +114,11 @@ class AgentFailure(Exception):
         self.kind = kind
         self.detail = detail
         super().__init__(f"{kind.value}{': ' + detail if detail else ''}")
+
+
+def failure_fields(e: AgentFailure) -> dict[str, list[str]]:
+    """Log fields naming what failed (e.g. `agents:web-fetch`): names and codes only, from `detail`."""
+    return {"failed_checks": e.detail.split(";")} if e.detail else {}
 
 
 _ASSISTANT_ERRORS = {
@@ -215,6 +225,7 @@ def build_options(
         max_turns=max_turns,
         cwd=cwd,
         extra_args={"no-session-persistence": None, "disable-slash-commands": None},
+        env=dict(SESSION_ENV),
         hooks=gate.hooks() if gate else None,
         can_use_tool=gate.can_use_tool if gate else None,
     )

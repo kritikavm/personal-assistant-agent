@@ -4,6 +4,16 @@ Newest entry at the top. No secrets, tokens or personal data.
 
 ---
 
+## 2026-11-12 · Daily run failing since 2026-10-31: `web-fetch` agent (fixed)
+
+- Found while running the step 3 evals: all 16 inbox sessions, and every real scheduled run since 2026-10-31, failed with `unsafe_session`. `assistant smoke` (1 session) showed `agents:web-fetch`: a built-in agent that a server-side CLI flag switched on around 2026-10-30 (the bundled CLI was unchanged). It was never reachable (the Agent tool is off), but the check correctly refused the session. No brief or reminders were written on those days.
+- Fix (user-approved, the check not widened): `SESSION_ENV` in `build_options` sets `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS=1` and `CLAUDE_CODE_DISABLE_WEB_FETCH=1` (undocumented CLI internals). A second smoke session showed agents: none, so the agent allowlist is now empty: any agent fails the session. `smoke` prints the agents list.
+- Logging: failure lines carry `failed_checks` (names and codes only, e.g. `agents:web-fetch`); eval results record it too. The notification still names only the failure type.
+- Docs: ARCHITECTURE §7 tool allowlist row and a new §8 "Unsafe session" row; SECURITY permission row; CLAUDE.md.
+- Checks: pytest 1112 passed, 1 skipped. Sessions used: 16 failed inbox sessions (stopped at init), 2 smoke.
+
+---
+
 ## 2026-11-12 · M17 step 3 (daily run with the inbox, on fakes)
 
 - Built (on 2026-11-02, reviewed today): `get_inbox` and the M17 `submit_daily_plan` (inbox results checked in the handler, S-24, one retry, bad lines imported as written), the `run_m17` flow and prompt `DAILY_M17` beside Phase 1 (the CLI still runs Phase 1 until step 6), import step and brief additions. Evals: `inbox` set (16 cases), injection case 8, failure case 7, repeat case 2.

@@ -182,3 +182,19 @@ def test_run_start_prunes(tmp_path):
     assert not (tmp_path / "logs" / "2026-01-01.jsonl").exists()
     assert not (tmp_path / "briefs" / "2026-01-01.md").exists()
     assert log_lines(tmp_path)[0]["deleted"] == 2
+
+
+@pytest.mark.parametrize(
+    ("value", "kept"),
+    [
+        (["agents:web-fetch"], True),
+        (["tools:Bash,Read", "plugins"], True),
+        (["mcp_servers:claude.ai Gmail"], True),
+        (["rate_limit_rejected:five_hour"], True),
+        (["agents:web-fetch\nanything"], False),  # no line breaks
+        (["Meeting with Sam at 3pm!"], False),  # text, not a name
+        (["tools:" + "x" * 300], False),
+    ],
+)
+def test_failed_checks_are_names_only(value, kept):
+    assert ("failed_checks" in sanitize({"failed_checks": value})) is kept

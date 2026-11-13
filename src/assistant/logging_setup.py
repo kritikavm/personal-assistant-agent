@@ -51,7 +51,8 @@ _STRING_FIELDS = {
     "error_code": r"[A-Za-z][A-Za-z0-9_]{0,63}",  # exception class names and fixed codes
     "date": r"\d{4}-\d{2}-\d{2}",
 }
-_LIST_FIELDS = {"fields": _FIELD_PATH, "field_paths": _FIELD_PATH}  # names, never values
+_FAILED_CHECK = r"[A-Za-z][A-Za-z0-9_]{0,63}(?::[A-Za-z0-9_.@, -]{1,256})?"  # "agents:web-fetch", "plugins", "error_max_turns"
+_LIST_FIELDS = {"fields": _FIELD_PATH, "field_paths": _FIELD_PATH, "failed_checks": _FAILED_CHECK}  # names, never values
 _INT_FIELDS = {"count", "duration_ms", "attempt", "step", "created", "updated", "deleted", "skipped", "kept", "forgotten", "missing", "unmarked", "duplicates", "dropped", "skipped_invalid", "lines", "new", "imported", "completed", "held", "fallback"}
 _BOOL_FIELDS = {"dry_run", "ok"}
 _MAX_LIST = 50

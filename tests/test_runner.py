@@ -50,7 +50,7 @@ CLEAN_INIT = {
     "plugins": [],
     "skills": [],
     "slash_commands": [],
-    "agents": ["claude", "Explore", "general-purpose", "Plan", "statusline-setup"],
+    "agents": [],  # SESSION_ENV turns the CLI's built-in agents off (2026-11-12)
     "model": "claude-fake",
     "permissionMode": "default",
 }
@@ -126,6 +126,8 @@ def test_options_are_locked_down():
     assert json.loads(o.settings) == {"enabledPlugins": {f"{n}@builtin": False for n in runner.BUILTIN_PLUGINS}}
     assert Path(o.cli_path) == runner.bundled_cli() and runner.bundled_cli().is_file()
     assert {"Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch", "Task", "NotebookEdit"} <= set(o.disallowed_tools)
+    assert o.env == {"CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS": "1", "CLAUDE_CODE_DISABLE_WEB_FETCH": "1"}
+    assert runner.BUILTIN_AGENTS == ()  # any agent in the init fails the session
 
 
 def test_cli_command_has_no_builtin_tools_settings_or_persistence():
@@ -185,7 +187,9 @@ def test_api_key_auth_aborts_before_any_reply(source):
         ({"mcp_servers": [{"name": "my-personal-server", "status": "connected"}]}, "mcp_servers:my-personal-server"),
         ({"plugins": [{"name": "p", "path": "/x"}]}, "plugins"),
         ({"skills": ["my-skill"]}, "skills"),
-        ({"agents": ["claude", "my-custom-agent"]}, "agents:my-custom-agent"),
+        ({"agents": ["claude", "my-custom-agent"]}, "agents:claude,my-custom-agent"),
+        ({"agents": ["web-fetch"]}, "agents:web-fetch"),  # the server-flagged agent of 2026-10-30
+        ({"agents": ["Explore", "Plan", "general-purpose"]}, "agents:Explore,Plan,general-purpose"),  # built-ins too
         ({"slash_commands": ["compact"]}, "slash_commands"),
     ],
 )

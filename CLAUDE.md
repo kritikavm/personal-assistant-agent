@@ -51,7 +51,7 @@ A local personal assistant agent for one user on one Mac, built with the Claude 
 - If the calendar is unavailable, existing meeting and birthday reminders are kept.
 - Invalid `state.json` (FR-23a): block all Reminders writes like FR-23, copy the bad file to `backups/`, still write the brief, show the reason in the brief and `doctor`. Only `assistant state rebuild`, run and confirmed by the user, rebuilds from `[pa:]` markers. Never rebuild automatically. A missing `state.json` is handled the same way if the list already holds `[pa:]` items; otherwise the run starts fresh.
 - Tech stack: Python 3.12, `uv`, Typer, pydantic v2, `google-api-python-client`, `google-auth-oauthlib`, `keyring`, PyYAML.
-- Model: every flow uses `MODEL = claude-sonnet-5-5` (one constant in `agent/runner.py`, no fallback). Sessions are locked down beyond `setting_sources=[]`: skills, slash commands and the CLI's built-in plugins off, built-in agents allowlisted, init checked (`apiKeySource == "none"`), stop on any `rejected` or `overage` rate-limit event, no saved transcripts.
+- Model: every flow uses `MODEL = claude-sonnet-5-5` (one constant in `agent/runner.py`, no fallback). Sessions are locked down beyond `setting_sources=[]`: skills, slash commands and the CLI's built-in plugins off, built-in agents and `web-fetch` off via two undocumented env vars (`SESSION_ENV`; any agent fails the init check, fail closed), init checked (`apiKeySource == "none"`), stop on any `rejected` or `overage` rate-limit event, no saved transcripts.
 - S-9 resolved: the user confirmed via Anthropic's help center that Agent SDK usage draws from subscription limits. The billing startup check stays.
 
 ## Status

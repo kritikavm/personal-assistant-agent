@@ -503,6 +503,16 @@ def test_cli_scheduled_failure_notifies_with_the_type_only(cli_world, monkeypatc
     assert last["event"] == "run_end" and last["status"] == "failed"
 
 
+def test_cli_failure_logs_which_check_failed_names_only(cli_world, monkeypatch):
+    _use(monkeypatch, Claude(fail=AgentFailure(FailureKind.unsafe_session, "agents:web-fetch;plugins")))
+    out = CliRunner().invoke(cli.app, ["run", "scheduled"])
+    assert out.exit_code == 1
+    assert len(cli_world.note.sent) == 1 and "web-fetch" not in str(cli_world.note.sent)  # the notification keeps the type only
+    (log_file,) = (cli_world.data / "logs").glob("*.jsonl")
+    (err,) = [json.loads(x) for x in log_file.read_text().splitlines() if '"event": "error"' in x]
+    assert err["error_code"] == "unsafe_session" and err["failed_checks"] == ["agents:web-fetch", "plugins"] and "redacted" not in err
+
+
 def test_cli_manual_failure_doesnt_notify(cli_world, monkeypatch):
     _use(monkeypatch, Claude(fail=AgentFailure(FailureKind.step_limit)))
     out = CliRunner().invoke(cli.app, ["run", "now"])

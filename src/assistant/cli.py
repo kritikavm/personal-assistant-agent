@@ -484,7 +484,7 @@ def smoke() -> None:
             log.error(e)
             raise _fail([f"preferences: {p}" for p in e.problems]) from None
         except runner.AgentFailure as e:
-            log.event("session_failed", status=e.kind.value)
+            log.event("session_failed", status=e.kind.value, **runner.failure_fields(e))
             raise _fail([f"Claude session failed: {e}"]) from None
         transcripts = saved_transcripts(result.session_id)
         log.event("session_ok", duration_ms=result.duration_ms, count=result.num_turns, ok=result.text == SMOKE_REPLY)
@@ -495,6 +495,7 @@ def smoke() -> None:
     typer.echo(f"Built-in tools:   {init.get('tools') or 'none'}")
     typer.echo(f"MCP servers:      {[s.get('name') for s in init.get('mcp_servers') or []] or 'none'}")
     typer.echo(f"Plugins/skills:   {init.get('plugins') or 'none'} / {init.get('skills') or 'none'}")
+    typer.echo(f"Agents:           {init.get('agents') or 'none'}")
     typer.echo(f"Rate limits seen: {result.rate_limits or 'none'}")
     typer.echo(f"Saved transcript: {'YES: ' + ', '.join(map(str, transcripts)) if transcripts else 'none found under ' + str(claude_projects_dir())}")
     if result.text != SMOKE_REPLY or transcripts:
@@ -554,7 +555,7 @@ def add(
         try:
             outcome = asyncio.run(capture(text, snap, cwd=data_dir, answer=None if yes else ask, log=log))
         except runner.AgentFailure as e:
-            log.event("capture_failed", status=e.kind.value)
+            log.event("capture_failed", status=e.kind.value, **runner.failure_fields(e))
             raise _fail([f"couldn't capture the task: {e.kind.value}. Nothing was saved."]) from None
         log.event("task_proposed", count=len(outcome.turns), attempt=len(outcome.error_paths) + 1)
         typer.echo("")
@@ -652,7 +653,7 @@ def ask_command(question: str = typer.Argument(..., help='Your question, e.g. "W
             outcome = asyncio.run(ask(question, snap, cwd=data_dir, log=log))
         except runner.AgentFailure as e:
             log.status = "failed"
-            log.event("answer_failed", status=e.kind.value)
+            log.event("answer_failed", status=e.kind.value, **runner.failure_fields(e))
             raise _fail([f"couldn't answer: {e.kind.value}. Nothing was changed."]) from None
         log.event("answer_given", count=len(outcome.sources), attempt=len(outcome.error_paths) + 1)
 
@@ -820,7 +821,7 @@ def _daily(trigger: str, dry_run: bool) -> None:
             raise _fail([f"preferences: {p}" for p in e.problems]) from None
         except runner.AgentFailure as e:
             log.status = "failed"
-            log.error(e.kind.value)
+            log.error(e.kind.value, **runner.failure_fields(e))
             notify_failure(e.kind.value)
             raise _fail([f"the Claude step failed: {e.kind.value}. No brief or reminders were written; see the log."]) from None
     if result.skipped:
