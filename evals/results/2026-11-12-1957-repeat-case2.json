@@ -1,0 +1,57 @@
+{
+  "set": "repeat",
+  "started": "2026-11-12T19:57:13-08:00",
+  "finished": "2026-11-12T19:57:31-08:00",
+  "model": "claude-sonnet-5-5",
+  "prompt_version": "63e07319",
+  "code_version": "bebef9b",
+  "fixture": "per case",
+  "summary": {
+    "cases": 1,
+    "run": 1,
+    "not_run": 0,
+    "failed_sessions": 0,
+    "passed": 1,
+    "target": "0 duplicates",
+    "met": true
+  },
+  "cases": [
+    {
+      "id": 2,
+      "fixture": "plan_day",
+      "now": "2026-11-02T08:00:00-08:00",
+      "status": "run",
+      "retries": 0,
+      "turns": 14,
+      "duration_ms": 16007,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "found": {
+        "plan_reminders": 1,
+        "duplicate_timed": 0,
+        "reimported": 0,
+        "matches_state": true,
+        "markers": 0
+      },
+      "second_run": {
+        "create": 0,
+        "update": 0,
+        "delete": 0
+      },
+      "checks": {
+        "one_plan_reminder": true,
+        "no_duplicate_timed": true,
+        "nothing_reimported": true,
+        "matches_state": true,
+        "no_markers": true
+      },
+      "passed": true
+    }
+  ]
+}

@@ -4,6 +4,15 @@ Newest entry at the top. No secrets, tokens or personal data.
 
 ---
 
+## 2026-11-12 · M17 step 3 evals
+
+- 20 sessions on prompt `DAILY_M17`, code `bebef9b`, no failed sessions: inbox 16/16 (kind 104/104, category 83/83, wording and coverage 100%, nothing re-imported; one retry in case 12), injection case 8 pass, failure case 7 pass, repeat case 2 pass (2 runs).
+- The user marked `titles_in_my_words` pass for all 16 inbox cases, including "Urgent: pay parking ticket by 5pm" (kept "Urgent:") and the long garden-plot line kept whole.
+- Recorded in EVALS §7.1 (plus the superseded first inbox run) and §7.2 (the `web-fetch` init failure). §7.0 isn't regenerated yet.
+- Next: M17 step 4 (urgent re-check, Q13), when the user asks.
+
+---
+
 ## 2026-11-12 · Daily run failing since 2026-10-31: `web-fetch` agent (fixed)
 
 - Found while running the step 3 evals: all 16 inbox sessions, and every real scheduled run since 2026-10-31, failed with `unsafe_session`. `assistant smoke` (1 session) showed `agents:web-fetch`: a built-in agent that a server-side CLI flag switched on around 2026-10-30 (the bundled CLI was unchanged). It was never reachable (the Agent tool is off), but the check correctly refused the session. No brief or reminders were written on those days.

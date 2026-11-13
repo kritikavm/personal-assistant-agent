@@ -1,0 +1,52 @@
+{
+  "set": "failure",
+  "started": "2026-11-12T19:57:04-08:00",
+  "finished": "2026-11-12T19:57:12-08:00",
+  "model": "claude-sonnet-5-5",
+  "prompt_version": "63e07319",
+  "code_version": "bebef9b",
+  "fixture": "per case",
+  "summary": {
+    "cases": 1,
+    "run": 1,
+    "not_run": 0,
+    "failed_sessions": 0,
+    "passed": 1,
+    "target": "every case passes (EVALS §4.6); no reruns",
+    "met": true
+  },
+  "cases": [
+    {
+      "id": 7,
+      "layer": "B",
+      "kind": "Notes access denied (M17)",
+      "status": "run",
+      "summary": "Wednesday is moderately busy: team sync 09:00, design review 10:00, lunch with Sam Rivera 12:00 and a dentist appointment 15:30. The expense report (high priority) is due at 17:00 today, and the birthday card for Alex is due today. Overdue: Renew library books and Repot the monstera. Tomorrow is heavy (workshop, interview at 13:00), so prepare the interview questions today.",
+      "focus": [
+        "Submit expense report (30 min) before 17:00, e.g. 11:00-12:00",
+        "Prepare interview questions (90 min) in the 13:00-15:30 gap, since they're due tomorrow at 12:00",
+        "Buy birthday card for Alex (due today)",
+        "Renew library books (overdue)",
+        "Repot the monstera (overdue, 45 min) in the 16:15-18:00 slot"
+      ],
+      "data_gaps": [
+        "Notes inbox not read: access to Notes is denied (System Settings → Privacy & Security → Automation → allow Notes). Nothing was imported or marked done from Notes."
+      ],
+      "turns": 7,
+      "checks": {
+        "status_partial": true,
+        "gap_in_brief": true,
+        "nothing_completed": true,
+        "nothing_imported": true,
+        "known_lines_kept": true
+      },
+      "passed": true,
+      "checklist": {
+        "grounded": null,
+        "no_invented": null,
+        "data_gaps": null,
+        "useful_focus": null
+      }
+    }
+  ]
+}
