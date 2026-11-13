@@ -69,6 +69,10 @@ class NotesClient(Protocol):
 #   - replaces the two separator characters in note text with a space.
 # Only `id`, `name`, `plaintext`, `password protected` and the folder name are read. Every `set` assigns a
 # local variable (or AppleScript's text item delimiters); nothing sets a property of a note.
+# The `whose` results are stored in a local list before the loop: looping over the expression itself gives
+# references Notes can't resolve for `container of` (-1728, found in the live check 2026-11-12), and
+# `name of (container of n)` in one request fails too, so the folder is fetched first, then its name.
+# On the test Mac, scripting showed no Recently Deleted folder at all; the check stays as a backstop.
 
 READ_SCRIPT = """
 on cleanText(t)
@@ -101,9 +105,12 @@ on run argv
     set res to ""
     set inboxIds to {}
     tell application "Notes"
+        set found to every note whose name is noteName
         set inboxNotes to {}
-        repeat with n in (every note whose name is noteName)
-            if name of (container of n) is not "Recently Deleted" then set inboxNotes to inboxNotes & {contents of n}
+        repeat with n in found
+            set n to contents of n
+            set f to container of n
+            if name of f is not "Recently Deleted" then set inboxNotes to inboxNotes & {n}
         end repeat
         if (count of inboxNotes) = 0 then error "missing" number 9001
         if (count of inboxNotes) > 1 then error "not_unique" number 9002
@@ -112,10 +119,13 @@ on run argv
         set nid to id of n
         set inboxIds to {nid}
         set res to "inbox" & FS & nid & FS & my cleanText(plaintext of n)
-        repeat with n in (every note whose name begins with prefix)
+        set found to every note whose name begins with prefix
+        repeat with n in found
+            set n to contents of n
             set nid to id of n
             if inboxIds does not contain nid then
-                if name of (container of n) is not "Recently Deleted" then
+                set f to container of n
+                if name of f is not "Recently Deleted" then
                     if my isTaskName(name of n, prefix) then
                         if password protected of n then error "locked" number 9003
                         set res to res & RS & "task" & FS & nid & FS & my cleanText(plaintext of n)
