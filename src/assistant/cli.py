@@ -861,12 +861,37 @@ def schedule_install() -> None:
 
 @schedule_app.command("uninstall")
 def schedule_uninstall() -> None:
-    """Stop the daily job: unload it from launchd and delete its plist (kill switch step 1, S-20)."""
+    """Stop the daily job: unload it from launchd and delete its plist (kill switch step 1, S-20).
+
+    The kill switch never depends on preferences or the log: it acts first, then logs the outcome if it can.
+    """
+    error: Exception | None = None
+    removed = False
     try:
         removed = schedule.uninstall(schedule_home())
     except (OSError, subprocess.TimeoutExpired) as e:
-        raise _fail([f"couldn't remove the schedule ({e.__class__.__name__})"]) from None
+        error = e
+    _log_uninstall(removed, error)
+    if error is not None:
+        raise _fail([f"couldn't remove the schedule ({error.__class__.__name__})"]) from None
     typer.echo("Schedule removed; the morning brief won't run on its own." if removed else "No schedule was installed.")
+
+
+def _log_uninstall(removed: bool, error: Exception | None) -> None:
+    """Best effort: a log line for `schedule uninstall`, in the preferences' time zone (UTC if they're invalid)."""
+    data_dir = config.default_data_dir()
+    try:
+        tz = config.load_preferences(data_dir / config.PREFERENCES_FILE).tz
+    except config.PreferencesError:
+        tz = ZoneInfo("UTC")
+    try:
+        with RunLog(data_dir, "schedule.uninstall", tz) as log:
+            if error is not None:
+                log.error(error)
+            else:
+                log.event("schedule_uninstalled" if removed else "schedule_not_installed")
+    except OSError:
+        pass  # the schedule is already handled; a log that can't be written doesn't change that
 
 
 @run_app.command("scheduled")

@@ -1,4 +1,5 @@
 """M15 Layer A: the launchd plist, schedule install/uninstall and doctor's schedule line (FR-12), no launchctl."""
+import json
 
 import plistlib
 import subprocess
@@ -105,6 +106,45 @@ def test_cli_install_and_uninstall(data, monkeypatch, no_launchd):
     assert '"event": "schedule_installed"' in "".join(p.read_text() for p in (data / "logs").glob("*.jsonl"))
     out = CliRunner().invoke(cli.app, ["schedule", "uninstall"])
     assert out.exit_code == 0 and "Schedule removed" in out.output and not schedule.plist_path(no_launchd).exists()
+    log = "".join(p.read_text() for p in (data / "logs").glob("*.jsonl"))
+    assert '"flow": "schedule.uninstall"' in log and '"event": "schedule_uninstalled"' in log
+    out = CliRunner().invoke(cli.app, ["schedule", "uninstall"])
+    assert out.exit_code == 0 and "No schedule was installed" in out.output
+    assert '"event": "schedule_not_installed"' in "".join(p.read_text() for p in (data / "logs").glob("*.jsonl"))
+
+
+def test_cli_uninstall_works_with_bad_preferences_and_logs_in_utc(data, monkeypatch, no_launchd):
+    schedule.install(time(8, 0), data, home=no_launchd, launchctl=Launchctl())
+    monkeypatch.setattr(schedule, "run_launchctl", Launchctl())
+    (data / "preferences.yaml").write_text("not: [valid")
+    out = CliRunner().invoke(cli.app, ["schedule", "uninstall"])
+    assert out.exit_code == 0 and "Schedule removed" in out.output and not schedule.plist_path(no_launchd).exists()
+    lines = [json.loads(x) for p in (data / "logs").glob("*.jsonl") for x in p.read_text().splitlines()]
+    (ev,) = [x for x in lines if x["event"] == "schedule_uninstalled"]
+    assert ev["ts"].endswith("+00:00")
+
+
+def test_cli_uninstall_still_works_when_the_log_cant_be_written(data, monkeypatch, no_launchd):
+    schedule.install(time(8, 0), data, home=no_launchd, launchctl=Launchctl())
+    monkeypatch.setattr(schedule, "run_launchctl", Launchctl())
+
+    def unwritable(*a, **k):
+        raise PermissionError("logs")
+
+    monkeypatch.setattr(cli.RunLog, "__enter__", unwritable)
+    out = CliRunner().invoke(cli.app, ["schedule", "uninstall"])
+    assert out.exit_code == 0 and "Schedule removed" in out.output and not schedule.plist_path(no_launchd).exists()
+
+
+def test_cli_uninstall_failure_is_logged(data, monkeypatch, no_launchd):
+    def broken(home):
+        raise OSError("plist")
+
+    monkeypatch.setattr(schedule, "uninstall", broken)
+    out = CliRunner().invoke(cli.app, ["schedule", "uninstall"])
+    assert out.exit_code == 1 and "couldn't remove the schedule (OSError)" in out.output
+    log = "".join(p.read_text() for p in (data / "logs").glob("*.jsonl"))
+    assert '"error_code": "OSError"' in log and '"status": "failed"' in log
 
 
 def test_cli_install_failure(data, monkeypatch):
