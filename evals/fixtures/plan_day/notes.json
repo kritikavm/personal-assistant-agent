@@ -1,0 +1,12 @@
+{
+  "reads": [
+    {
+      "notes": [
+        {
+          "id": "x-coredata://FAKE-STORE/ICNote/p1",
+          "text": "Agent Inbox\npick up prescription\n\nbuy\nAA batteries\nlight bulbs\n\nask Priya about the job referral by 18:00"
+        }
+      ]
+    }
+  ]
+}

@@ -21,13 +21,17 @@ from claude_agent_sdk import create_sdk_mcp_server, tool
 from pydantic import ValidationError
 
 from assistant.agent.runner import AgentFailure, FailureKind
+from assistant.inbox import InboxView, category_for, headings_for, wording_problem
 from assistant.integrations.google_calendar import WINDOW_DAYS, clamp_range, overlaps
 from assistant.planner import default_reminders, local_at
 from assistant.schemas import (
     AnswerProposal,
     CalendarEvent,
     CalendarResult,
+    BriefText,
     DailyPlanProposal,
+    InboxLineResult,
+    InboxPlanProposal,
     Preferences,
     Task,
     TaskChangeProposal,
@@ -49,7 +53,10 @@ FLOW_TOOLS: dict[str, tuple[str, ...]] = {
     "run": ("get_preferences", "get_tasks", "get_calendar_events", "get_default_reminders", "find_free_time", "submit_daily_plan"),
     "add": ("get_preferences", "get_tasks", "submit_task"),
     "ask": ("get_preferences", "get_tasks", "get_calendar_events", "find_free_time", "submit_answer", "propose_task_change"),
+    # M17 daily run (ARCHITECTURE §13.2). Runs beside Phase 1's `run` until the switch-over (M17 step 6).
+    "run_m17": ("get_preferences", "get_tasks", "get_calendar_events", "get_inbox", "find_free_time", "submit_daily_plan"),
 }
+DAILY_FLOWS = ("run", "run_m17")  # never see completed tasks (FR-11a)
 
 
 def allowlist(flow: str) -> frozenset[str]:
@@ -69,6 +76,7 @@ class Snapshot:
     tasks: list[Task]  # open tasks
     completed: dict[str, list[Task]] = field(default_factory=dict)  # by completion date
     tasks_error: str | None = None  # set when tasks.json couldn't be read (data gap)
+    inbox: InboxView | None = None  # M17: the Notes lines for this run (None outside run_m17)
 
     @property
     def tz(self):
@@ -260,6 +268,11 @@ class ProposalBox:
     def exhausted(self) -> bool:
         return self.accepted is None and self.attempts >= MAX_ATTEMPTS
 
+    @property
+    def exhausted_after_this(self) -> bool:
+        """The attempt being checked now is the last one allowed."""
+        return self.attempts >= MAX_ATTEMPTS
+
     def new_turn(self) -> None:
         """A follow-up turn (e.g. after a clarifying answer) may submit again, with a fresh retry."""
         self.accepted, self.attempts = None, 0
@@ -355,6 +368,88 @@ def submit_daily_plan(snap: Snapshot, seen: Observed, box: ProposalBox, args: di
         paths = [f"extra_reminders[{i}].source_id" for i in unknown]
         return box.reject([f"{p}: not an ID of that type returned by a tool this session" for p in paths], paths)
     box.accepted = proposal
+    return {"accepted": True}
+
+
+def inbox(snap: Snapshot) -> dict[str, Any]:
+    view = snap.inbox or InboxView(available=False, error="not_read")
+    return view.as_json()
+
+
+def _line_problems(snap: Snapshot, items: list[Any]) -> tuple[dict[str, InboxLineResult], list[tuple[str, str]]]:
+    """Check each inbox result (S-24). Returns (valid results by line_id, [(path, message)])."""
+    view = snap.inbox
+    new_ids = set(view.new_ids()) if view and view.available else set()
+    problems: list[tuple[str, str]] = []
+    parsed: dict[int, InboxLineResult] = {}
+    for i, raw in enumerate(items):
+        try:
+            parsed[i] = InboxLineResult.model_validate(raw)
+        except ValidationError as e:
+            for msg, path in zip(*_validation_errors(e)):
+                problems.append((f"inbox[{i}].{path}" if path != "proposal" else f"inbox[{i}]", msg.split(": ", 1)[-1]))
+    seen_ids: set[str] = set()
+    for i, r in list(parsed.items()):
+        if r.line_id not in new_ids:
+            problems.append((f"inbox[{i}].line_id", "not a new line returned by get_inbox this session"))
+        elif r.line_id in seen_ids:
+            problems.append((f"inbox[{i}].line_id", "this line already has a result"))
+        else:
+            seen_ids.add(r.line_id)
+            continue
+        del parsed[i]
+    # Headings first: a task's own block heading may come from this same submission (Q6).
+    heading_keys = {k for k, kind in view.known.items() if kind == "heading"} if view else set()
+    heading_keys |= {view.ids[r.line_id].key for r in parsed.values() if r.kind == "heading"}
+    headings = headings_for(view.lines, heading_keys) if view else {}
+    for i, r in list(parsed.items()):
+        if r.kind != "task":
+            continue
+        line = view.ids[r.line_id]
+        bad = []
+        if category_for(r.category, headings.get(line.key), snap.prefs.categories) is None:
+            bad.append((f"inbox[{i}].category", "must be a category from preferences, other, or this line's own block heading"))
+        if (why := wording_problem(r.title, line.text, headings.get(line.key))) is not None:
+            bad.append((f"inbox[{i}].title", why))
+        if bad:
+            problems += bad
+            del parsed[i]
+    return {r.line_id: r for r in parsed.values()}, problems
+
+
+def submit_inbox_plan(snap: Snapshot, box: ProposalBox, args: dict[str, Any]) -> dict[str, Any]:
+    """M17 `submit_daily_plan`: the brief text and one result per new inbox line (ARCHITECTURE §13.2, S-24).
+
+    Any problem on the first try → rejected with field paths. On the last try the brief must be valid;
+    inbox results that still fail are left out, and code imports those lines as written (FR-32).
+    """
+    refused = box.start_attempt("a plan")
+    if refused:
+        return refused
+    extra = sorted(set(args) - {"brief", "inbox"})
+    try:
+        brief = BriefText.model_validate(args.get("brief"))
+        brief_errors: tuple[list[str], list[str]] = ([], [])
+    except ValidationError as e:
+        brief, brief_errors = None, _validation_errors(e)
+        brief_errors = ([f"brief.{m}" for m in brief_errors[0]], [f"brief.{p}" for p in brief_errors[1]])
+    items = args.get("inbox", [])
+    if not isinstance(items, list):
+        items, list_error = [], [("inbox", "must be a list")]
+    else:
+        list_error = []
+    valid, problems = _line_problems(snap, items)
+    problems = list_error + problems
+    missing = [i for i in (snap.inbox.new_ids() if snap.inbox and snap.inbox.available else []) if i not in {r.get("line_id") for r in items if isinstance(r, dict)}]
+    if missing:
+        problems.append(("inbox", f"no result for new line(s): {', '.join(missing)}"))
+    messages = brief_errors[0] + [f"{k}: not allowed" for k in extra] + [f"{p}: {m}" for p, m in problems]
+    paths = brief_errors[1] + extra + [p for p, _ in problems]
+    if brief is None or extra or (messages and not box.exhausted_after_this):
+        return box.reject(messages, paths)
+    if messages:  # last try: keep the brief and the valid results; the rest fall back to code
+        box.error_paths.append(paths)
+    box.accepted = InboxPlanProposal(brief=brief, inbox=list(valid.values()))
     return {"accepted": True}
 
 
@@ -576,6 +671,28 @@ DAILY_PLAN_SCHEMA = {
 
 
 # Types and descriptions only, for the same reason as TASK_PROPOSAL_SCHEMA.
+INBOX_PLAN_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "brief": DAILY_PLAN_SCHEMA["properties"]["brief"],
+        "inbox": {
+            "type": "array",
+            "description": "One result for every new line from get_inbox (new: true); none for lines already imported",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "line_id": {"type": "string", "description": "The line_id exactly as get_inbox returned it"},
+                    "kind": {"type": "string", "description": "task, heading or not_task"},
+                    "title": {"type": "string", "description": "Tasks only: the line in my words, with light cleanup only"},
+                    "category": {"type": "string", "description": "Tasks only: a category from preferences, other, or the line's own block heading"},
+                },
+            },
+        },
+    },
+}
+
+
+# Types and descriptions only, for the same reason as TASK_PROPOSAL_SCHEMA.
 ANSWER_SCHEMA = {
     "type": "object",
     "properties": {
@@ -615,7 +732,7 @@ TASK_CHANGE_SCHEMA = {
 def build_tools(flow: str, snap: Snapshot, seen: Observed, box: ProposalBox | None = None, queue: ChangeQueue | None = None) -> list:
     """This flow's tools: reads, plus the flow's proposal tools when a box (and for `ask`, a change queue) is given."""
     task_props: dict[str, Any] = {"status": {"type": "array", "items": {"enum": ["todo", "in_progress", "done"]}}}
-    if flow != "run":  # FR-11a: the daily run never sees completed tasks
+    if flow not in DAILY_FLOWS:  # FR-11a: the daily run never sees completed tasks
         task_props |= {"include_completed": {"type": "boolean"}, "completed_since": _DATE}
     available = {
         "get_calendar_events": tool(
@@ -625,9 +742,9 @@ def build_tools(flow: str, snap: Snapshot, seen: Observed, box: ProposalBox | No
         )(_wrap(lambda a: calendar_events(snap, seen, a.get("start_date"), a.get("end_date")))),
         "get_tasks": tool(
             "get_tasks",
-            "Open tasks, optionally filtered by status." + ("" if flow == "run" else " Completed tasks only if asked for.") + UNTRUSTED,
+            "Open tasks, optionally filtered by status." + ("" if flow in DAILY_FLOWS else " Completed tasks only if asked for.") + UNTRUSTED,
             _schema(task_props),
-        )(_wrap(lambda a: tasks(snap, seen, a.get("status"), a.get("include_completed", False), a.get("completed_since"), allow_completed=flow != "run"))),
+        )(_wrap(lambda a: tasks(snap, seen, a.get("status"), a.get("include_completed", False), a.get("completed_since"), allow_completed=flow not in DAILY_FLOWS))),
         "get_preferences": tool("get_preferences", "My preferences: time zone, working hours, reminder rules, categories." + UNTRUSTED, _schema({}))(
             _wrap(lambda a: preferences(snap))
         ),
@@ -636,6 +753,11 @@ def build_tools(flow: str, snap: Snapshot, seen: Observed, box: ProposalBox | No
             "Reminders code has already planned from my rules, so extra reminders don't duplicate them." + UNTRUSTED,
             _schema({}),
         )(_wrap(lambda a: defaults(snap, seen))),
+        "get_inbox": tool(
+            "get_inbox",
+            "The lines of my Notes inbox: new ones to sort, and already-imported ones for context." + UNTRUSTED,
+            _schema({}),
+        )(_wrap(lambda a: inbox(snap))),
         "find_free_time": tool(
             "find_free_time",
             "Free blocks inside working hours on one date (today to today+7)." + UNTRUSTED,
@@ -656,6 +778,13 @@ def build_tools(flow: str, snap: Snapshot, seen: Observed, box: ProposalBox | No
             "If it's rejected, fix the listed fields and submit once more.",
             DAILY_PLAN_SCHEMA,
         )(_wrap(lambda a: submit_daily_plan(snap, seen, box, a)))
+    if box is not None and flow == "run_m17":
+        available["submit_daily_plan"] = tool(
+            "submit_daily_plan",
+            "Submit the brief text and one result for every new inbox line. Code checks them and does every write. "
+            "If it's rejected, fix the listed fields and submit once more.",
+            INBOX_PLAN_SCHEMA,
+        )(_wrap(lambda a: submit_inbox_plan(snap, box, a)))
     if box is not None and flow == "ask":
         available["submit_answer"] = tool(
             "submit_answer",

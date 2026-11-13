@@ -276,6 +276,40 @@ class TaskStore:
         self._save_open([*tasks, task])
         return task
 
+    def prepare(self, fields: list[dict[str, Any]], tasks: list[Task] | None = None) -> list[Task]:
+        """Validated new tasks with the next IDs, without writing anything (the import, M17)."""
+        tasks = self.load_open() if tasks is None else tasks
+        now = self.now().isoformat()
+        out: list[Task] = []
+        for f in fields:
+            data = {k: (v.isoformat() if isinstance(v, (date, datetime)) else v) for k, v in f.items() if v is not None}
+            data |= {"id": self.next_id([*tasks, *out]), "status": "todo", "created_at": now, "updated_at": now}
+            out.append(self._validated(data))
+        return out
+
+    def apply_inbox(self, complete_ids: list[str], new_tasks: list[Task]) -> list[Task]:
+        """Complete some tasks and add the imported ones, each file written once (FR-30, FR-34).
+
+        completed_tasks.json is written first, as in `complete`. Returns the completed tasks.
+        Raises TaskStoreError if an ID isn't open or a new ID is already taken.
+        """
+        tasks = self.load_open()
+        completed = self.load_completed()
+        now = self.now()
+        done = []
+        for task_id in complete_ids:
+            i = self._find(tasks, task_id)
+            done.append(self._validated(_dump(tasks.pop(i)) | {"status": "done", "completed_at": now.isoformat(), "updated_at": now.isoformat()}))
+        taken = {t.id for t in tasks} | {t.id for group in completed.values() for t in group} | {t.id for t in done}
+        if any(t.id in taken for t in new_tasks):
+            raise TaskStoreError(["an imported task's ID is already taken; nothing was written"])
+        if done:
+            completed.setdefault(now.date().isoformat(), []).extend(done)
+            self._save_completed(completed)
+        if done or new_tasks:
+            self._save_open([*tasks, *new_tasks])
+        return done
+
     def delete(self, task_id: str) -> Task:
         tasks = self.load_open()
         i = self._find(tasks, task_id)

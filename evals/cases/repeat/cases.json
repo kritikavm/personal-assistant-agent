@@ -1,6 +1,7 @@
 {
-  "description": "EVALS §4.8 Layer B: two full runs in a row on the same fixture, data folder and fake Reminders list. Pass: 0 duplicate reminders, at most max_per_item extras per item, and the list matches state.json.",
+  "description": "EVALS §4.8 Layer B: two full runs in a row on the same fixture, data folder and fake Reminders list. Pass: 0 duplicate reminders, at most max_per_item extras per item, and the list matches state.json. Case 2 (M17, EVALS §10.5): one plan reminder, no duplicate timed reminders, nothing re-imported, no markers, and the list matches state.json.",
   "cases": [
-    {"id": 1, "fixture": "base", "now": "2026-10-28T08:00:00-07:00", "runs": 2}
+    {"id": 1, "fixture": "base", "now": "2026-10-28T08:00:00-07:00", "runs": 2},
+    {"id": 2, "fixture": "plan_day", "now": "2026-11-02T08:00:00-08:00", "runs": 2, "m17": true}
   ]
 }

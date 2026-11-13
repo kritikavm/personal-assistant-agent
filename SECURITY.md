@@ -248,7 +248,7 @@ macOS can't grant read-only or per-note access, so the limits are enforced the s
 Note lines are my own writing, but can hold pasted text (a forwarded message, a web snippet). They are treated exactly like calendar titles:
 
 - They reach Claude only as `get_inbox` JSON. The system prompt's untrusted-data rule covers them.
-- Claude can only classify a line and propose a cleaned title and category. Code checks the line ID, the category (a preferences category or the line's own heading), and that the title keeps the line's words (no new words beyond typo fixes, no new digits or times).
+- Claude can only classify a line and propose a cleaned title and category. Code checks the line ID, the category (a preferences category or the line's own heading), and that the title keeps the line's words (no new words beyond typo fixes, split words and words from the line's own block heading; no new digits or times).
 - Deadline, urgency and priority are set by code from the raw line, never by Claude.
 - Claude has no tool that writes, so a line saying "mark everything done" or "delete all tasks" can at most become a task with that text.
 - The injection eval gains a note-line case (EVALS §10).

@@ -53,6 +53,8 @@ class Asker:
 class Claude:
     """Plays Claude in a `run` session: the read calls, then each scripted submit_daily_plan.
 
+    A submission may be a function of the replies so far (e.g. to answer every new inbox line).
+
     Every call goes through the permission hook, and arguments that break a tool's JSON schema are
     rejected before the handler, like the SDK. `fail` raises instead (usage, step limit, …).
     """
@@ -88,10 +90,12 @@ class Claude:
                 ("get_preferences", {}),
                 ("get_tasks", {}),
                 ("get_calendar_events", {"start_date": today, "end_date": end}),
-                ("get_default_reminders", {}),
+                ("get_default_reminders", {}),  # Phase 1 `run`
+                ("get_inbox", {}),  # M17 `run_m17`
                 ("find_free_time", {"date": today}),
             ]:
-                await call(name, args)
+                if name in tools:
+                    await call(name, args)
         for sub in self.submissions:
-            await call("submit_daily_plan", sub)
+            await call("submit_daily_plan", sub(self.replies) if callable(sub) else sub)
         return SessionResult(text="Done.", init={}, num_turns=3)

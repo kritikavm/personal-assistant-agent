@@ -4,6 +4,15 @@ Newest entry at the top. No secrets, tokens or personal data.
 
 ---
 
+## 2026-11-12 · M17 step 3 (daily run with the inbox, on fakes)
+
+- Built (on 2026-11-02, reviewed today): `get_inbox` and the M17 `submit_daily_plan` (inbox results checked in the handler, S-24, one retry, bad lines imported as written), the `run_m17` flow and prompt `DAILY_M17` beside Phase 1 (the CLI still runs Phase 1 until step 6), import step and brief additions. Evals: `inbox` set (16 cases), injection case 8, failure case 7, repeat case 2.
+- Review: choices 1, 2, 4, 5, 6, 7 approved. Choice 3 changed: a title may also use words from the line's block heading ("setup apple pay" under "on watch:" → "Set up Apple Pay on Apple Watch"). To make that example pass, two title words may also split one line word ("set up" for "setup"); numbers still come from the line only. The prompt says when heading words may be added. `notes_messy`: Claude may treat a line that obviously doesn't fit its heading as having no heading (prompt updated); the eval now expects the obvious category for those lines (shopping no longer accepted). Q13 (urgent on `add` tasks) moved to step 4.
+- Docs: PRD FR-32 and S-24, ARCHITECTURE §13.2 wording rule, SECURITY §13.3, EVALS §10.5a, plan step 4.
+- Checks: pytest 1102 passed, 1 skipped (new: heading-word and split-word cases, a handler test, dropped-words scoring).
+
+---
+
 ## 2026-11-02 · M17 step 2 (plan builder, no AI)
 
 - PRD FR-33: a time without am/pm counts only from 13:00 to 23:59 (the user's step 1 review).

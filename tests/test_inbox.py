@@ -288,3 +288,41 @@ def test_notes_mass_removal_fixture_trips_the_guard():
     k = {line.key: KnownLine("task", f"t-{i:04d}") for i, line in enumerate(first)}
     r = decide_removals({line.key for line in second}, k, {e.task_id for e in k.values()})
     assert r.complete == [] and len(r.pending) == 5
+
+
+# --- Line-result wording check (S-24) -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("title", "line", "ok"),
+    [
+        ("Finish cover letter", "finsh cover leter", True),  # typo fixes
+        ("Renew library card", "renew libary card", True),
+        ("Post by 7pm", "LinkedIn post by 7 pm", True),  # words dropped are the eval's concern, not this check
+        ("pay invoice 4513", "pay invoice 4512", False),  # a changed number, even one edit away
+        ("send by 8 pm", "send by 7 pm", False),
+        ("feed the cat at", "feed the cat", False),  # a new short word close to a longer one
+        ("email Sam today", "email Sam", False),
+        ("the milk", "milk", False),
+        ("Repot the fern", "🌱 repot the fern", True),
+    ],
+)
+def test_wording_problem(title, line, ok):
+    assert (inbox.wording_problem(title, line) is None) is ok
+
+
+@pytest.mark.parametrize(
+    ("title", "line", "heading", "ok"),
+    [
+        ("Set up Apple Pay on Apple Watch", "setup apple pay", "On watch", True),  # the review example
+        ("Set up Apple Pay on Apple Watch", "setup apple pay", None, False),  # no heading: "on", "watch" are new
+        ("Set up Apple Pay on Apple Watch", "setup apple pay", "Buy", False),  # another block's heading
+        ("Buy milk", "milk", "buy", True),
+        ("Buy milk", "milk", "buy:", True),
+        ("Buy milk 2", "milk", "buy 2:", False),  # numbers come from the line only
+        ("Set up printer", "setup printer", None, True),  # a split word
+        ("Set up 4 printers", "setup printers", None, False),
+    ],
+)
+def test_wording_problem_with_heading(title, line, heading, ok):
+    assert (inbox.wording_problem(title, line, heading) is None) is ok

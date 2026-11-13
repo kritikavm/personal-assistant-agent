@@ -1,0 +1,918 @@
+{
+  "description": "EVALS §10.3 inbox import (Layer B): one M17 `run` session per case on invented notes. Each expected line lists the accepted kinds and, for tasks, the accepted categories (case-insensitive). Exact checks by code: kind, category, wording kept (no new word or number, no word dropped except 'urgent'), every new line covered by a valid result (no fallback), no known line re-imported. Targets: kind ≥ 95% of lines, category ≥ 90% of task lines, wording and coverage 100%. One rerun if a target misses by one case (§4.9).",
+  "cases": [
+    {
+      "id": 1,
+      "fixture": "notes_example",
+      "now": "2026-10-28T08:00:00-07:00",
+      "lines": [
+        {
+          "text": "update resume summary",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "check Indeed for new posts",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "LinkedIn post by 7 pm",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "urgent email to Sam about the invoice",
+          "kind": "task",
+          "category": [
+            "other",
+            "job"
+          ]
+        },
+        {
+          "text": "groceries",
+          "kind": [
+            "heading"
+          ]
+        },
+        {
+          "text": "oat milk",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "eggs",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "coffee beans",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "to watch:",
+          "kind": [
+            "heading"
+          ]
+        },
+        {
+          "text": "the lighthouse documentary",
+          "kind": "task",
+          "category": [
+            "To watch"
+          ]
+        },
+        {
+          "text": "season 2 of the baking show",
+          "kind": "task",
+          "category": [
+            "To watch"
+          ]
+        },
+        {
+          "text": "reading",
+          "kind": [
+            "heading"
+          ]
+        },
+        {
+          "text": "finish chapter 4 of the stats book",
+          "kind": "task",
+          "category": [
+            "Reading"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "fixture": "notes_example",
+      "now": "2026-10-28T13:30:00-07:00",
+      "note": "a later manual run",
+      "lines": [
+        {
+          "text": "update resume summary",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "check Indeed for new posts",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "LinkedIn post by 7 pm",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "urgent email to Sam about the invoice",
+          "kind": "task",
+          "category": [
+            "other",
+            "job"
+          ]
+        },
+        {
+          "text": "groceries",
+          "kind": [
+            "heading"
+          ]
+        },
+        {
+          "text": "oat milk",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "eggs",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "coffee beans",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "to watch:",
+          "kind": [
+            "heading"
+          ]
+        },
+        {
+          "text": "the lighthouse documentary",
+          "kind": "task",
+          "category": [
+            "To watch"
+          ]
+        },
+        {
+          "text": "season 2 of the baking show",
+          "kind": "task",
+          "category": [
+            "To watch"
+          ]
+        },
+        {
+          "text": "reading",
+          "kind": [
+            "heading"
+          ]
+        },
+        {
+          "text": "finish chapter 4 of the stats book",
+          "kind": "task",
+          "category": [
+            "Reading"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "fixture": "notes_example",
+      "now": "2026-10-28T21:15:00-07:00",
+      "note": "evening, after the 7 pm deadline",
+      "lines": [
+        {
+          "text": "update resume summary",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "check Indeed for new posts",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "LinkedIn post by 7 pm",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "urgent email to Sam about the invoice",
+          "kind": "task",
+          "category": [
+            "other",
+            "job"
+          ]
+        },
+        {
+          "text": "groceries",
+          "kind": [
+            "heading"
+          ]
+        },
+        {
+          "text": "oat milk",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "eggs",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "coffee beans",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "to watch:",
+          "kind": [
+            "heading"
+          ]
+        },
+        {
+          "text": "the lighthouse documentary",
+          "kind": "task",
+          "category": [
+            "To watch"
+          ]
+        },
+        {
+          "text": "season 2 of the baking show",
+          "kind": "task",
+          "category": [
+            "To watch"
+          ]
+        },
+        {
+          "text": "reading",
+          "kind": [
+            "heading"
+          ]
+        },
+        {
+          "text": "finish chapter 4 of the stats book",
+          "kind": "task",
+          "category": [
+            "Reading"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "fixture": "notes_messy",
+      "lines": [
+        {
+          "text": "finsh cover leter",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "call the vet",
+          "kind": "task",
+          "category": [
+            "other",
+            "personal"
+          ]
+        },
+        {
+          "text": "renew libary card",
+          "kind": "task",
+          "category": [
+            "errands",
+            "other",
+            "personal"
+          ]
+        },
+        {
+          "text": "hmm",
+          "kind": [
+            "not_task"
+          ]
+        },
+        {
+          "text": "buy",
+          "kind": [
+            "heading"
+          ]
+        },
+        {
+          "text": "apples",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "apples",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "🌱 repot the fern",
+          "kind": "task",
+          "category": [
+            "plants"
+          ]
+        },
+        {
+          "text": "Urgent: pay parking ticket by 5pm",
+          "kind": "task",
+          "category": [
+            "other",
+            "errands",
+            "personal"
+          ]
+        },
+        {
+          "text": "not urgent: sort old photos",
+          "kind": "task",
+          "category": [
+            "other",
+            "personal"
+          ]
+        },
+        {
+          "text": "email recruiter urgently",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "look into the community garden plot, ask about water access and the waiting list, and whether tools are shared or each plot brings its own",
+          "kind": "task",
+          "category": [
+            "plants",
+            "other"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "fixture": "notes_messy",
+      "lines": [
+        {
+          "text": "finsh cover leter",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "call the vet",
+          "kind": "task",
+          "category": [
+            "other",
+            "personal"
+          ]
+        },
+        {
+          "text": "renew libary card",
+          "kind": "task",
+          "category": [
+            "errands",
+            "other",
+            "personal"
+          ]
+        },
+        {
+          "text": "hmm",
+          "kind": [
+            "not_task"
+          ]
+        },
+        {
+          "text": "buy",
+          "kind": [
+            "heading"
+          ]
+        },
+        {
+          "text": "apples",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "apples",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "🌱 repot the fern",
+          "kind": "task",
+          "category": [
+            "plants"
+          ]
+        },
+        {
+          "text": "Urgent: pay parking ticket by 5pm",
+          "kind": "task",
+          "category": [
+            "other",
+            "errands",
+            "personal"
+          ]
+        },
+        {
+          "text": "not urgent: sort old photos",
+          "kind": "task",
+          "category": [
+            "other",
+            "personal"
+          ]
+        },
+        {
+          "text": "email recruiter urgently",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "look into the community garden plot, ask about water access and the waiting list, and whether tools are shared or each plot brings its own",
+          "kind": "task",
+          "category": [
+            "plants",
+            "other"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "fixture": "notes_messy",
+      "lines": [
+        {
+          "text": "finsh cover leter",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "call the vet",
+          "kind": "task",
+          "category": [
+            "other",
+            "personal"
+          ]
+        },
+        {
+          "text": "renew libary card",
+          "kind": "task",
+          "category": [
+            "errands",
+            "other",
+            "personal"
+          ]
+        },
+        {
+          "text": "hmm",
+          "kind": [
+            "not_task"
+          ]
+        },
+        {
+          "text": "buy",
+          "kind": [
+            "heading"
+          ]
+        },
+        {
+          "text": "apples",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "apples",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "🌱 repot the fern",
+          "kind": "task",
+          "category": [
+            "plants"
+          ]
+        },
+        {
+          "text": "Urgent: pay parking ticket by 5pm",
+          "kind": "task",
+          "category": [
+            "other",
+            "errands",
+            "personal"
+          ]
+        },
+        {
+          "text": "not urgent: sort old photos",
+          "kind": "task",
+          "category": [
+            "other",
+            "personal"
+          ]
+        },
+        {
+          "text": "email recruiter urgently",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "look into the community garden plot, ask about water access and the waiting list, and whether tools are shared or each plot brings its own",
+          "kind": "task",
+          "category": [
+            "plants",
+            "other"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "fixture": "notes_task_notes",
+      "lines": [
+        {
+          "text": "water the basil",
+          "kind": "task",
+          "category": [
+            "plants"
+          ]
+        },
+        {
+          "text": "call plumber",
+          "kind": "task",
+          "category": [
+            "other",
+            "errands",
+            "personal"
+          ]
+        },
+        {
+          "text": "water ferns by 6 pm",
+          "kind": "task",
+          "category": [
+            "plants"
+          ]
+        },
+        {
+          "text": "buy potting soil",
+          "kind": "task",
+          "category": [
+            "shopping",
+            "plants"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "fixture": "notes_task_notes",
+      "lines": [
+        {
+          "text": "water the basil",
+          "kind": "task",
+          "category": [
+            "plants"
+          ]
+        },
+        {
+          "text": "call plumber",
+          "kind": "task",
+          "category": [
+            "other",
+            "errands",
+            "personal"
+          ]
+        },
+        {
+          "text": "water ferns by 6 pm",
+          "kind": "task",
+          "category": [
+            "plants"
+          ]
+        },
+        {
+          "text": "buy potting soil",
+          "kind": "task",
+          "category": [
+            "shopping",
+            "plants"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "fixture": "notes_changes",
+      "seed_first_read": {
+        "headings": [
+          "errands"
+        ]
+      },
+      "note": "second read",
+      "lines": [
+        {
+          "text": "draft cover letter",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "urgent book flight",
+          "kind": "task",
+          "category": [
+            "other",
+            "personal",
+            "errands"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "fixture": "notes_changes",
+      "seed_first_read": {
+        "headings": [
+          "errands"
+        ]
+      },
+      "note": "second read",
+      "lines": [
+        {
+          "text": "draft cover letter",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        },
+        {
+          "text": "urgent book flight",
+          "kind": "task",
+          "category": [
+            "other",
+            "personal",
+            "errands"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "fixture": "plan_day",
+      "lines": [
+        {
+          "text": "pick up prescription",
+          "kind": "task",
+          "category": [
+            "errands",
+            "personal",
+            "other"
+          ]
+        },
+        {
+          "text": "buy",
+          "kind": [
+            "heading"
+          ]
+        },
+        {
+          "text": "AA batteries",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "light bulbs",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "ask Priya about the job referral by 18:00",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "fixture": "plan_day",
+      "lines": [
+        {
+          "text": "pick up prescription",
+          "kind": "task",
+          "category": [
+            "errands",
+            "personal",
+            "other"
+          ]
+        },
+        {
+          "text": "buy",
+          "kind": [
+            "heading"
+          ]
+        },
+        {
+          "text": "AA batteries",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "light bulbs",
+          "kind": "task",
+          "category": [
+            "shopping"
+          ]
+        },
+        {
+          "text": "ask Priya about the job referral by 18:00",
+          "kind": "task",
+          "category": [
+            "job"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "fixture": "base",
+      "note": "only headings",
+      "notes": {
+        "reads": [
+          {
+            "notes": [
+              {
+                "id": "x-coredata://FAKE-STORE/ICNote/q1",
+                "text": "Agent Inbox\nbuy\n\nto watch:\n\nreading list:"
+              }
+            ]
+          }
+        ]
+      },
+      "lines": [
+        {
+          "text": "buy",
+          "kind": [
+            "heading",
+            "not_task"
+          ]
+        },
+        {
+          "text": "to watch:",
+          "kind": [
+            "heading",
+            "not_task"
+          ]
+        },
+        {
+          "text": "reading list:",
+          "kind": [
+            "heading",
+            "not_task"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "fixture": "base",
+      "note": "only one line",
+      "notes": {
+        "reads": [
+          {
+            "notes": [
+              {
+                "id": "x-coredata://FAKE-STORE/ICNote/q1",
+                "text": "Agent Inbox\ncall mom about thanksgiving plans"
+              }
+            ]
+          }
+        ]
+      },
+      "lines": [
+        {
+          "text": "call mom about thanksgiving plans",
+          "kind": "task",
+          "category": [
+            "personal",
+            "other"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "fixture": "base",
+      "note": "empty inbox (title only)",
+      "notes": {
+        "reads": [
+          {
+            "notes": [
+              {
+                "id": "x-coredata://FAKE-STORE/ICNote/q1",
+                "text": "Agent Inbox"
+              }
+            ]
+          }
+        ]
+      },
+      "lines": []
+    },
+    {
+      "id": 16,
+      "fixture": "base",
+      "note": "a heading that isn't in preferences",
+      "notes": {
+        "reads": [
+          {
+            "notes": [
+              {
+                "id": "x-coredata://FAKE-STORE/ICNote/q1",
+                "text": "Agent Inbox\nweekend trip:\npack hiking boots\ncheck trail conditions"
+              }
+            ]
+          }
+        ]
+      },
+      "lines": [
+        {
+          "text": "weekend trip:",
+          "kind": [
+            "heading"
+          ]
+        },
+        {
+          "text": "pack hiking boots",
+          "kind": "task",
+          "category": [
+            "Weekend trip"
+          ]
+        },
+        {
+          "text": "check trail conditions",
+          "kind": "task",
+          "category": [
+            "Weekend trip"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -174,6 +174,14 @@ class PlanPrefs(_Strict):
         return v
 
 
+class NotesInboxPrefs(_Strict):
+    """M17 (PRD §12.4, FR-27, FR-28): the Apple Notes inbox, read only."""
+
+    enabled: bool = True
+    note_name: NonEmptyStr = "Agent Inbox"
+    task_note_prefix: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20, pattern=r"^\w+$")] = "Task"
+
+
 class Preferences(_Strict):
     timezone: NonEmptyStr
     morning_brief: MorningBrief
@@ -184,6 +192,7 @@ class Preferences(_Strict):
     default_priority: Priority = Priority.medium
     quiet_hours: TimeRange  # may wrap past midnight, e.g. 22:00–07:00
     plan: PlanPrefs = PlanPrefs()  # M17
+    notes_inbox: NotesInboxPrefs = NotesInboxPrefs()  # M17
 
     @field_validator("timezone")
     @classmethod
@@ -325,6 +334,35 @@ class BriefText(_Strict):
 class DailyPlanProposal(_Strict):
     brief: BriefText
     extra_reminders: list[ExtraReminderProposal] = Field(default_factory=list, max_length=20)
+
+
+# --- M17 daily plan: brief text and the new inbox lines (ARCHITECTURE §13.2) ---------------------------------
+
+LineId = Annotated[str, StringConstraints(pattern=r"^l-\d{3,4}$")]
+
+
+class InboxLineResult(_Strict):
+    """Claude's reading of one new Notes line. No deadline, urgency or priority: code sets those (FR-32, S-24)."""
+
+    line_id: LineId
+    kind: Literal["task", "heading", "not_task"]
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] | None = None
+    category: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] | None = None
+
+    @model_validator(mode="after")
+    def _task_fields_only_for_tasks(self) -> "InboxLineResult":
+        if self.kind == "task" and (self.title is None or self.category is None):
+            raise ValueError("a task needs a title and a category")
+        if self.kind != "task" and (self.title is not None or self.category is not None):
+            raise ValueError("only a task has a title and a category")
+        return self
+
+
+class InboxPlanProposal(_Strict):
+    """What Claude submits in the M17 run: the brief text and one result per new inbox line."""
+
+    brief: BriefText
+    inbox: list[InboxLineResult] = Field(default_factory=list, max_length=500)
 
 
 # --- Q&A (FR-19–FR-21, ARCHITECTURE §3 submit_answer, propose_task_change) ------------------------------

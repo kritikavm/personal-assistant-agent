@@ -304,9 +304,9 @@ Seven consecutive real 8 AM runs, each producing a brief, a notification and cor
   1. **Fakes and parsing (no AI, no Notes):** Task `source`/`urgent`, `state.json` version 2 with migration and backups, `inbox.py` (line keys, removals, guard, FR-33 parsing), fake Notes client, `notes_*` fixtures. Layer A only.
   2. **Plan builder (no AI):** `plan.py` (title, notes, order, timed reminders), planner changes (meeting, task and extra reminders removed; birthday reminders kept; old-rule cleanup), `state rebuild` from backup. Layer A only.
   3. **Daily run with the inbox (AI, fakes):** `get_inbox`, `submit_daily_plan` changes and checks, prompt changes, import step, brief additions. Inbox set (EVALS §10.3), injection case 8, failure row, repeat on `plan_day`.
-  4. **Urgent re-check (no AI):** `check urgent`, `inbox accept-removals`, the second LaunchAgent, `schedule install/uninstall` and `doctor` for both jobs.
+  4. **Urgent re-check (no AI):** `check urgent`, `inbox accept-removals`, the second LaunchAgent, `schedule install/uninstall` and `doctor` for both jobs. Also PRD Q13: `add` sets `urgent` when its text has the word "urgent" (moved here from step 3, 2026-11-12).
   5. **Real Notes (read-only):** `integrations/notes.py` (one fixed script), the read-only codebase test, `doctor` Notes line. Live: read the inbox note only.
-  6. **Real switch-over:** first real run under M17 (cleanup of old-rule reminders), dry run first.
+  6. **Real switch-over:** remove the Phase 1 run and planner rules, rename the `run_m17` flow to `run`, give the CLI the real Notes client, move the remaining daily eval cases to the M17 run and retire extras; then the first real run under M17 (cleanup of old-rule reminders), dry run first.
 - **Installs:** none expected (AppleScript via `osascript`, already used).
 - **Must pass:**
   - Layer A: EVALS §10.2 at 100%, safety tests 1–14, all earlier tests
