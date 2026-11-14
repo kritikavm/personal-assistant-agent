@@ -104,12 +104,14 @@ def test_cli_install_and_uninstall(data, monkeypatch, no_launchd):
     assert out.exit_code == 0, out.output
     assert "every day at 08:00" in out.output and schedule.plist_path(no_launchd).exists()
     assert '"event": "schedule_installed"' in "".join(p.read_text() for p in (data / "logs").glob("*.jsonl"))
+    assert "at 11:00, 15:00 (no AI)" in out.output and schedule.plist_path(no_launchd, schedule.CHECKS_LABEL).exists()
     out = CliRunner().invoke(cli.app, ["schedule", "uninstall"])
-    assert out.exit_code == 0 and "Schedule removed" in out.output and not schedule.plist_path(no_launchd).exists()
+    assert out.exit_code == 0 and "Removed the morning brief job" in out.output and "Removed the urgent checks job" in out.output
+    assert not schedule.plist_path(no_launchd).exists() and not schedule.plist_path(no_launchd, schedule.CHECKS_LABEL).exists()
     log = "".join(p.read_text() for p in (data / "logs").glob("*.jsonl"))
     assert '"flow": "schedule.uninstall"' in log and '"event": "schedule_uninstalled"' in log
     out = CliRunner().invoke(cli.app, ["schedule", "uninstall"])
-    assert out.exit_code == 0 and "No schedule was installed" in out.output
+    assert out.exit_code == 0 and "No morning brief job was installed" in out.output and "No urgent checks job was installed" in out.output
     assert '"event": "schedule_not_installed"' in "".join(p.read_text() for p in (data / "logs").glob("*.jsonl"))
 
 
@@ -118,10 +120,10 @@ def test_cli_uninstall_works_with_bad_preferences_and_logs_in_utc(data, monkeypa
     monkeypatch.setattr(schedule, "run_launchctl", Launchctl())
     (data / "preferences.yaml").write_text("not: [valid")
     out = CliRunner().invoke(cli.app, ["schedule", "uninstall"])
-    assert out.exit_code == 0 and "Schedule removed" in out.output and not schedule.plist_path(no_launchd).exists()
+    assert out.exit_code == 0 and "Removed the morning brief job" in out.output and not schedule.plist_path(no_launchd).exists()
     lines = [json.loads(x) for p in (data / "logs").glob("*.jsonl") for x in p.read_text().splitlines()]
     (ev,) = [x for x in lines if x["event"] == "schedule_uninstalled"]
-    assert ev["ts"].endswith("+00:00")
+    assert ev["ts"].endswith("+00:00") and ev["kind"] == "daily"
 
 
 def test_cli_uninstall_still_works_when_the_log_cant_be_written(data, monkeypatch, no_launchd):
@@ -133,16 +135,16 @@ def test_cli_uninstall_still_works_when_the_log_cant_be_written(data, monkeypatc
 
     monkeypatch.setattr(cli.RunLog, "__enter__", unwritable)
     out = CliRunner().invoke(cli.app, ["schedule", "uninstall"])
-    assert out.exit_code == 0 and "Schedule removed" in out.output and not schedule.plist_path(no_launchd).exists()
+    assert out.exit_code == 0 and "Removed the morning brief job" in out.output and not schedule.plist_path(no_launchd).exists()
 
 
 def test_cli_uninstall_failure_is_logged(data, monkeypatch, no_launchd):
-    def broken(home):
+    def broken(home, label):
         raise OSError("plist")
 
     monkeypatch.setattr(schedule, "uninstall", broken)
     out = CliRunner().invoke(cli.app, ["schedule", "uninstall"])
-    assert out.exit_code == 1 and "couldn't remove the schedule (OSError)" in out.output
+    assert out.exit_code == 1 and "couldn't remove the daily job (OSError)" in out.output and "couldn't remove the checks job (OSError)" in out.output
     log = "".join(p.read_text() for p in (data / "logs").glob("*.jsonl"))
     assert '"error_code": "OSError"' in log and '"status": "failed"' in log
 
@@ -192,3 +194,95 @@ def test_template_has_no_secrets_or_personal_values():
     text = schedule.TEMPLATE.read_text()
     assert "${" in text and "/Users/" not in text
     assert "ANTHROPIC" not in text and "API_KEY" not in text and "TOKEN" not in text.upper()
+
+
+# --- M17 step 4: the urgent-checks job (FR-41, ARCHITECTURE §13.1) ----------------------------------------
+
+
+def test_rendered_checks_plist(tmp_path):
+    plist = plistlib.loads(schedule.render_checks([time(11, 0), time(15, 30)], tmp_path / "data"))
+    assert plist["Label"] == "com.assistant.checks"
+    assert plist["ProgramArguments"] == [str(schedule.PROGRAM), "check", "urgent"]
+    assert plist["StartCalendarInterval"] == [{"Hour": 11, "Minute": 0}, {"Hour": 15, "Minute": 30}]
+    assert plist["EnvironmentVariables"] == {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
+    assert plist["Umask"] == 63 and plist["RunAtLoad"] is False and plist["StandardOutPath"] == "/dev/null"
+    assert plist["StandardErrorPath"] == str(tmp_path / "data" / "logs" / "launchd.err")
+    assert plist["WorkingDirectory"] == str(schedule.REPO)
+
+
+def test_checks_plist_paths_are_escaped_in_one_pass(tmp_path):
+    plist = plistlib.loads(schedule.render_checks([time(11, 0)], tmp_path / "a&b$intervals<c>"))
+    assert plist["StandardErrorPath"].endswith("a&b$intervals<c>/logs/launchd.err")
+
+
+def test_checks_plist_needs_a_time(tmp_path):
+    with pytest.raises(ValueError):
+        schedule.render_checks([], tmp_path)
+
+
+def test_install_checks_and_empty_list_removes_the_job(tmp_path):
+    lc = Launchctl()
+    path = schedule.install_checks([time(11, 0), time(15, 0)], tmp_path / "data", home=tmp_path, launchctl=lc)
+    assert path == schedule.plist_path(tmp_path, schedule.CHECKS_LABEL) and oct(path.stat().st_mode)[-3:] == "644"
+    assert schedule.installed_checks(tmp_path) == schedule.InstalledChecks(((11, 0), (15, 0)), str(schedule.PROGRAM))
+    assert ["bootstrap", schedule.domain(), str(path)] in lc.calls
+    assert schedule.install_checks([], tmp_path / "data", home=tmp_path, launchctl=lc) is None
+    assert not path.exists() and schedule.installed_checks(tmp_path) is None
+
+
+def test_checks_mismatch():
+    ok = schedule.InstalledChecks(((11, 0), (15, 0)), str(schedule.PROGRAM))
+    assert schedule.checks_mismatch(ok, [time(11, 0), time(15, 0)]) == []
+    assert "run at 11:00, 15:00 but reminders.urgent_checks is 12:00" in schedule.checks_mismatch(ok, [time(12, 0)])[0]
+    assert "is none" in schedule.checks_mismatch(ok, [])[0]
+    moved = schedule.InstalledChecks(((11, 0),), "/elsewhere/assistant")
+    assert "not this project's" in schedule.checks_mismatch(moved, [time(11, 0)])[-1]
+
+
+def test_uninstall_removes_the_checks_job_even_if_the_daily_one_fails(data, monkeypatch, no_launchd):
+    schedule.install_checks([time(11, 0)], data, home=no_launchd, launchctl=Launchctl())
+    real = schedule.uninstall
+
+    def daily_broken(home, label):
+        if label == schedule.LABEL:
+            raise OSError("plist")
+        return real(home, Launchctl(), label)
+
+    monkeypatch.setattr(schedule, "uninstall", daily_broken)
+    out = CliRunner().invoke(cli.app, ["schedule", "uninstall"])
+    assert out.exit_code == 1 and "couldn't remove the daily job" in out.output and "Removed the urgent checks job" in out.output
+    assert not schedule.plist_path(no_launchd, schedule.CHECKS_LABEL).exists()
+
+
+def test_cli_install_with_no_check_times(data, monkeypatch, no_launchd):
+    text = (data / "preferences.yaml").read_text().replace("  extra_reminders:", "  urgent_checks: []\n  extra_reminders:")
+    (data / "preferences.yaml").write_text(text)
+    schedule.install_checks([time(11, 0)], data, home=no_launchd, launchctl=Launchctl())
+    monkeypatch.setattr(schedule, "run_launchctl", Launchctl())
+    out = CliRunner().invoke(cli.app, ["schedule", "install"])
+    assert out.exit_code == 0, out.output
+    assert "no checks job is installed" in out.output and not schedule.plist_path(no_launchd, schedule.CHECKS_LABEL).exists()
+    assert checks_doctor_line(monkeypatch) == ["OK    Urgent checks: none set (reminders.urgent_checks is empty), and no checks job is installed"]
+
+
+def checks_doctor_line(monkeypatch, lc=None):
+    if lc:
+        monkeypatch.setattr(schedule, "run_launchctl", lc)
+    out = CliRunner().invoke(cli.app, ["doctor"])
+    return [line for line in out.output.splitlines() if "Urgent checks:" in line]
+
+
+def test_doctor_checks_lines(data, monkeypatch, no_launchd):
+    assert checks_doctor_line(monkeypatch) == ["WARN  Urgent checks: not installed, so urgent tasks aren't re-reminded; run `assistant schedule install`"]
+    schedule.install_checks([time(11, 0), time(15, 0)], data, home=no_launchd, launchctl=Launchctl())
+    assert checks_doctor_line(monkeypatch, Launchctl()) == ["OK    Urgent checks: launchd runs `assistant check urgent` at 11:00, 15:00"]
+    assert "installed but not loaded" in checks_doctor_line(monkeypatch, Launchctl(loaded=False))[0]
+    schedule.install_checks([time(12, 0)], data, home=no_launchd, launchctl=Launchctl())
+    assert "run at 12:00 but reminders.urgent_checks is 11:00, 15:00" in checks_doctor_line(monkeypatch, Launchctl())[0]
+    schedule.plist_path(no_launchd, schedule.CHECKS_LABEL).write_text("not a plist")
+    assert "can't be read" in checks_doctor_line(monkeypatch)[0]
+
+
+def test_checks_template_has_no_secrets_or_personal_values():
+    text = schedule.CHECKS_TEMPLATE.read_text()
+    assert "/Users/" not in text and "ANTHROPIC" not in text and "@" not in text

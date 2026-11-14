@@ -154,6 +154,19 @@ class ReminderRules(_Strict):
     birthdays: BirthdayRule
     extra_reminders: ExtraReminders
     timed_before: Duration = timedelta(minutes=120)  # M17 (FR-40): one reminder before each timed item today
+    urgent_checks: list[ClockTime] = [time(11, 0), time(15, 0)]  # M17 (FR-41): `check urgent` times; [] = no checks job
+
+    @field_validator("urgent_checks")
+    @classmethod
+    def _checks_unique_sorted(cls, v: list[time]) -> list[time]:
+        if len(v) > URGENT_CHECKS_MAX:
+            raise ValueError(f"at most {URGENT_CHECKS_MAX} times")
+        if len(set(v)) != len(v):
+            raise ValueError("contains duplicates")
+        return sorted(v)
+
+
+URGENT_CHECKS_MAX = 6
 
 
 PLAN_REST = "*"  # in `plan.category_order`: every other category and heading group, A–Z
@@ -216,6 +229,14 @@ class Preferences(_Strict):
         if v.start == v.end:
             raise ValueError("start and end can't be the same time")
         return v
+
+    @model_validator(mode="after")
+    def _checks_outside_quiet_hours(self) -> "Preferences":
+        q = self.quiet_hours
+        quiet = [t for t in self.reminders.urgent_checks if (q.start <= t < q.end if q.start < q.end else t >= q.start or t < q.end)]
+        if quiet:
+            raise ValueError(f"reminders.urgent_checks: {', '.join(f'{t:%H:%M}' for t in quiet)} is inside quiet_hours")
+        return self
 
     @field_validator("calendars", "categories")
     @classmethod

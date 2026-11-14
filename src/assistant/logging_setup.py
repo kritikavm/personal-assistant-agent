@@ -47,9 +47,10 @@ _STRING_FIELDS = {
     "event_id": _EVENT_ID,
     "source_id": _SOURCE_ID,
     "reminder_id": _REMINDER_ID,
-    "key": rf"(?:meeting|task|birthday|brief|timed):{_SOURCE_ID}:{_DATETIME}|plan:{_BRIEF_ID}",  # plan:<date> (M17)
+    "key": rf"(?:meeting|task|birthday|brief|timed|urgent):{_SOURCE_ID}:{_DATETIME}|plan:{_BRIEF_ID}",  # plan:<date> (M17)
     "error_code": r"[A-Za-z][A-Za-z0-9_]{0,63}",  # exception class names and fixed codes
     "date": r"\d{4}-\d{2}-\d{2}",
+    "check_time": r"\d{2}:\d{2}",  # an urgent re-check time (M17, FR-41)
 }
 _FAILED_CHECK = r"[A-Za-z][A-Za-z0-9_]{0,63}(?::[A-Za-z0-9_.@, -]{1,256})?"  # "agents:web-fetch", "plugins", "error_max_turns"
 _LIST_FIELDS = {"fields": _FIELD_PATH, "field_paths": _FIELD_PATH, "failed_checks": _FAILED_CHECK}  # names, never values

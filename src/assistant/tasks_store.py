@@ -25,7 +25,7 @@ BACKUPS_DIR = "backups"
 KEEP_BACKUPS = 20
 
 # Fields `tasks edit` may change. id, status done and timestamps are code's job.
-EDITABLE = {"title", "description", "category", "priority", "deadline", "status", "estimated_minutes"}
+EDITABLE = {"title", "description", "category", "priority", "deadline", "status", "estimated_minutes", "urgent"}
 
 
 class TaskStoreError(Exception):

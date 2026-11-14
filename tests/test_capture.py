@@ -340,3 +340,26 @@ def test_cli_add_log_has_ids_not_text(data_dir):
     add(["buy milk tomorrow", "--yes"], [[GOOD]])
     log = "\n".join(f.read_text() for f in (data_dir / "logs").iterdir())
     assert '"task_id": "t-0001"' in log and "Buy milk" not in log and "milk" not in log
+
+
+# --- PRD §12.7 Q13 (M17 step 4): `add` sets urgent from my own words, by code -------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "urgent"),
+    [("buy milk, urgent", True), ("URGENT: buy milk", True), ("buy milk urgently", False), ("buy milk, not urgent", False),
+     ("non-urgent: buy milk", False), ("buy milk", False)],
+)  # fmt: skip
+def test_cli_add_urgent_from_my_text(data_dir, text, urgent):
+    out = add([text, "--yes"], [[GOOD]])  # Claude says priority medium and nothing about urgency
+    assert out.exit_code == 0, out.output
+    (task,) = saved(data_dir)
+    assert task.urgent is urgent and task.source == "cli"
+    assert task.priority.value == ("high" if urgent else "medium")
+    assert ("Urgent:    yes" in out.output) is urgent and ("Priority:  high" in out.output) is urgent
+
+
+def test_cli_add_urgent_word_in_claudes_title_only_is_not_urgent(data_dir):
+    out = add(["buy milk", "--yes"], [[GOOD | {"title": "Urgent: buy milk"}]])
+    assert out.exit_code == 0, out.output
+    assert saved(data_dir)[0].urgent is False

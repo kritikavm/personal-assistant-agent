@@ -118,6 +118,15 @@ def _urgent_text(text: str) -> str:
     return f"Urgent: {without_urgent(text)}"
 
 
+def urgent_title(task: Task) -> str:
+    """The re-check reminder's title (FR-41): "Urgent: <title>", one line, the word "urgent" taken out."""
+    return _urgent_text(_one_line(task.title))
+
+
+def due_after_today(task: Task, today: date, prefs: Preferences) -> bool:
+    return _due_after_today(task, today, prefs)
+
+
 def _timed_task_text(task: Task, prefs: Preferences) -> str:
     """A Notes task keeps "by 7 pm" in its own title; any other timed task gets "by <time>" added."""
     title = _one_line(task.title)
@@ -301,9 +310,14 @@ def held(*, calendar_ok: bool, tasks_ok: bool) -> Callable[[ReminderRecord], boo
     Calendar down: meeting-based ones (timed meetings, birthdays, and old-rule meeting ones).
     Tasks down: task-based ones (timed tasks, and old-rule task ones).
     Timed reminders go by the `item_type` recorded in state.json, never by the ID's format.
+    Future urgent re-check reminders (FR-41) are always kept: the daily run never plans them, and one
+    fires a minute after its check, so a run in that minute mustn't delete it. A done task's urgent
+    reminder is deleted by the check or `inbox accept-removals` that completes it.
     """
 
     def keep(r: ReminderRecord) -> bool:
+        if r.source_type is SourceType.urgent:
+            return True
         if r.source_type is SourceType.timed:
             return not calendar_ok if r.item_type is ItemType.meeting else not tasks_ok if r.item_type is ItemType.task else False
         if r.source_type in (SourceType.meeting, SourceType.birthday):

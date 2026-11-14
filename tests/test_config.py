@@ -189,6 +189,7 @@ def test_doctor_ok(data_dir, monkeypatch):
     assert warnings == [
         "WARN  Google Calendar: not connected (runs continue with tasks only); run `assistant auth google`",
         "WARN  Schedule: not installed, so the morning brief won't run on its own; run `assistant schedule install`",
+        "WARN  Urgent checks: not installed, so urgent tasks aren't re-reminded; run `assistant schedule install`",
     ]
 
 

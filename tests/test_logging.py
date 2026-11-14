@@ -198,3 +198,12 @@ def test_run_start_prunes(tmp_path):
 )
 def test_failed_checks_are_names_only(value, kept):
     assert ("failed_checks" in sanitize({"failed_checks": value})) is kept
+
+
+@pytest.mark.parametrize(
+    ("fields", "kept"),
+    [({"key": "urgent:t-0004:2026-11-04T11:01:00-08:00"}, True), ({"key": "urgent:email Sam:2026-11-04T11:01:00-08:00"}, False),
+     ({"check_time": "11:00"}, True), ({"check_time": "11:00 email Sam"}, False)],
+)  # fmt: skip
+def test_urgent_check_fields(fields, kept):
+    assert (sanitize(fields) == fields) is kept

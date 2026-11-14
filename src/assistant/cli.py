@@ -18,6 +18,7 @@ from assistant.agent.tools import UNAVAILABLE, QueuedChange, Snapshot, calendar_
 from assistant.flows.ask import Source, apply_change, ask, when_text
 from assistant.flows.capture import capture
 from assistant.flows.daily_run import NOTIFY_TITLE, RunResult, daily_run, failure_text, notes_problem
+from assistant.flows.urgent_check import AcceptPlan, accept_removals, check_urgent, plan_accept
 from assistant.guard import (
     BillingCredentialError,
     CalendarAccess,
@@ -34,7 +35,7 @@ from assistant.guard import (
 )
 from assistant.integrations import google_auth
 from assistant.integrations.google_calendar import CalendarClient, GoogleCalendarClient, GoogleEventsPages
-from assistant.inbox import is_task_note, lines_of
+from assistant.inbox import is_task_note, is_urgent, lines_of
 from assistant.integrations.notes import MacNotesClient, NoteKind, NotesClient, NotesStatus
 from assistant.integrations.notify import MacNotifier, Notifier
 from assistant.integrations.reminders import (
@@ -62,8 +63,12 @@ run_app = typer.Typer(help="The daily run: morning brief and reminders.", no_arg
 app.add_typer(run_app, name="run")
 auth_app = typer.Typer(help="Connect accounts (Google Calendar, read-only).", no_args_is_help=True)
 app.add_typer(auth_app, name="auth")
-schedule_app = typer.Typer(help="The launchd job that runs the morning brief at morning_brief.time.", no_args_is_help=True)
+schedule_app = typer.Typer(help="The launchd jobs: the morning brief at morning_brief.time, urgent checks at reminders.urgent_checks.", no_args_is_help=True)
 app.add_typer(schedule_app, name="schedule")
+check_app = typer.Typer(help="Re-checks that use no AI.", no_args_is_help=True)
+app.add_typer(check_app, name="check")
+inbox_app = typer.Typer(help="The Apple Notes inbox (read-only; no AI).", no_args_is_help=True)
+app.add_typer(inbox_app, name="inbox")
 
 
 @app.callback()
@@ -152,6 +157,7 @@ def doctor() -> None:
     for line in _notes_lines(data_dir, prefs):
         typer.echo(line)
     typer.echo(_schedule_line(prefs))
+    typer.echo(_checks_line(prefs))
 
     raise typer.Exit(code=1 if errors else 0)
 
@@ -188,6 +194,31 @@ def _schedule_line(prefs) -> str:
     if not is_loaded:
         return "WARN  Schedule: installed but not loaded in launchd; run `assistant schedule install`"
     return f"OK    Schedule: launchd runs `assistant run scheduled` daily at {current.hour:02d}:{current.minute:02d}"
+
+
+def _checks_line(prefs) -> str:
+    """The installed urgent-checks job vs reminders.urgent_checks (FR-41). Reads only; changes nothing."""
+    try:
+        current = schedule.installed_checks(schedule_home())
+    except Exception as e:  # noqa: BLE001
+        return f"WARN  Urgent checks: the installed plist can't be read ({e.__class__.__name__}); run `assistant schedule install`"
+    wanted = prefs.reminders.urgent_checks if prefs is not None else None
+    if current is None and wanted == []:
+        return "OK    Urgent checks: none set (reminders.urgent_checks is empty), and no checks job is installed"
+    if current is None:
+        return "WARN  Urgent checks: not installed, so urgent tasks aren't re-reminded; run `assistant schedule install`"
+    if wanted is not None:
+        problems = schedule.checks_mismatch(current, wanted)
+        if problems:
+            return f"WARN  Urgent checks: {'; '.join(problems)}; run `assistant schedule install`"
+    try:
+        is_loaded = schedule.loaded(label=schedule.CHECKS_LABEL)
+    except Exception as e:  # noqa: BLE001
+        return f"WARN  Urgent checks: couldn't ask launchd about the job ({e.__class__.__name__})"
+    if not is_loaded:
+        return "WARN  Urgent checks: installed but not loaded in launchd; run `assistant schedule install`"
+    times = ", ".join(f"{h:02d}:{m:02d}" for h, m in current.times)
+    return f"OK    Urgent checks: launchd runs `assistant check urgent` at {times}"
 
 
 def _notes_lines(data_dir: Path, prefs) -> list[str]:
@@ -359,6 +390,7 @@ def tasks_edit(
     deadline: str | None = typer.Option(None, help='"2026-10-30", "2026-10-30 17:00" (local time), or "none" to clear.'),
     status: TaskStatus | None = typer.Option(None, help="todo or in_progress (use `tasks done` to complete)."),
     minutes: int | None = typer.Option(None, help="Estimated minutes (0 clears it)."),
+    urgent: bool | None = typer.Option(None, "--urgent/--not-urgent", help="Mark or unmark the task as urgent (urgent checks remind it)."),
 ) -> None:
     """Change fields of an open task. The change is validated before anything is written."""
     changes: dict = {}
@@ -377,6 +409,8 @@ def tasks_edit(
             changes["status"] = status.value
         if minutes is not None:
             changes["estimated_minutes"] = minutes or None
+        if urgent is not None:
+            changes["urgent"] = urgent
         task = store.edit(task_id, changes, categories=prefs.categories)
         log.event("task_updated", task_id=task.id, fields=sorted(changes))
     typer.echo(f"Updated: {_describe(task, prefs.tz)}")
@@ -539,7 +573,7 @@ def smoke() -> None:
 # --- add (FR-7–FR-10, ARCHITECTURE §6.2) ------------------------------------------------------------
 
 
-def _show_proposal(p, tz) -> None:
+def _show_proposal(p, tz, urgent: bool = False) -> None:
     deadline = p.deadline_value(tz)
     if deadline is None:
         when = "-"
@@ -551,7 +585,9 @@ def _show_proposal(p, tz) -> None:
     if p.description:
         typer.echo(f"Details:   {p.description}")
     typer.echo(f"Category:  {p.category}")
-    typer.echo(f"Priority:  {p.priority.value}")
+    typer.echo(f"Priority:  {'high' if urgent else p.priority.value}")
+    if urgent:
+        typer.echo('Urgent:    yes (your text says "urgent"; urgent checks will remind it)')
     typer.echo(f"Deadline:  {when}")
     typer.echo(f"Estimate:  {f'{p.estimated_minutes} min' if p.estimated_minutes else '-'}")
     if p.assumptions:
@@ -592,8 +628,9 @@ def add(
             log.event("capture_failed", status=e.kind.value, **runner.failure_fields(e))
             raise _fail([f"couldn't capture the task: {e.kind.value}. Nothing was saved."]) from None
         log.event("task_proposed", count=len(outcome.turns), attempt=len(outcome.error_paths) + 1)
+        urgent = is_urgent(text)  # PRD §12.7 Q13: code decides from your own words, never Claude
         typer.echo("")
-        _show_proposal(outcome.proposal, prefs.tz)
+        _show_proposal(outcome.proposal, prefs.tz, urgent)
         if outcome.deadline_dropped:
             typer.echo(f"Note:      saved without a deadline (unanswered question: {outcome.question})")
         if not yes and not typer.confirm("Save?", default=True):
@@ -602,7 +639,10 @@ def add(
             return
         try:
             with run_lock(data_dir):
-                task = store.add(outcome.proposal.task_fields(prefs.tz))
+                fields = outcome.proposal.task_fields(prefs.tz)
+                if urgent:
+                    fields |= {"urgent": True, "priority": Priority.high.value}
+                task = store.add(fields)
         except RunLockedError as e:
             log.error(e)
             raise _fail([str(e), "Not saved."]) from None
@@ -882,36 +922,49 @@ def schedule_install() -> None:
         prefs = config.load_preferences(data_dir / config.PREFERENCES_FILE)
     except config.PreferencesError as e:
         raise _fail([f"preferences: {p}" for p in e.problems]) from None
+    checks = prefs.reminders.urgent_checks
     with RunLog(data_dir, "schedule.install", prefs.tz) as log:
         try:
             path = schedule.install(prefs.morning_brief.time, data_dir, schedule_home())
+            log.event("schedule_installed", kind="daily")
+            checks_path = schedule.install_checks(checks, data_dir, schedule_home())
+            log.event("schedule_installed" if checks_path else "schedule_uninstalled", kind="checks", count=len(checks))
         except (schedule.ScheduleError, OSError, subprocess.TimeoutExpired) as e:
             log.error(e)
             raise _fail([str(e)]) from None
-        log.event("schedule_installed")
     typer.echo(f"Installed {path}.")
     typer.echo(f"launchd will run `assistant run scheduled` every day at {prefs.morning_brief.time:%H:%M} (at the next wake if the Mac is asleep then).")
+    if checks_path:
+        typer.echo(f"Installed {checks_path}.")
+        typer.echo(f"launchd will run `assistant check urgent` at {', '.join(f'{t:%H:%M}' for t in checks)} (no AI).")
+    else:
+        typer.echo("No urgent checks (reminders.urgent_checks is empty); no checks job is installed.")
 
 
 @schedule_app.command("uninstall")
 def schedule_uninstall() -> None:
-    """Stop the daily job: unload it from launchd and delete its plist (kill switch step 1, S-20).
+    """Stop both jobs: unload them from launchd and delete their plists (kill switch step 1, S-20).
 
     The kill switch never depends on preferences or the log: it acts first, then logs the outcome if it can.
+    Each job is removed even if the other one fails.
     """
-    error: Exception | None = None
-    removed = False
-    try:
-        removed = schedule.uninstall(schedule_home())
-    except (OSError, subprocess.TimeoutExpired) as e:
-        error = e
-    _log_uninstall(removed, error)
-    if error is not None:
-        raise _fail([f"couldn't remove the schedule ({error.__class__.__name__})"]) from None
-    typer.echo("Schedule removed; the morning brief won't run on its own." if removed else "No schedule was installed.")
+    outcomes: dict[str, tuple[bool, Exception | None]] = {}
+    for kind, label in (("daily", schedule.LABEL), ("checks", schedule.CHECKS_LABEL)):
+        try:
+            outcomes[kind] = (schedule.uninstall(schedule_home(), label=label), None)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            outcomes[kind] = (False, e)
+    _log_uninstall(outcomes)
+    failed = [kind for kind, (_, e) in outcomes.items() if e is not None]
+    for kind, (removed, e) in outcomes.items():
+        what = "morning brief" if kind == "daily" else "urgent checks"
+        if e is None:
+            typer.echo(f"Removed the {what} job; it won't run on its own." if removed else f"No {what} job was installed.")
+    if failed:
+        raise _fail([f"couldn't remove the {kind} job ({outcomes[kind][1].__class__.__name__})" for kind in failed]) from None
 
 
-def _log_uninstall(removed: bool, error: Exception | None) -> None:
+def _log_uninstall(outcomes: dict[str, tuple[bool, Exception | None]]) -> None:
     """Best effort: a log line for `schedule uninstall`, in the preferences' time zone (UTC if they're invalid)."""
     data_dir = config.default_data_dir()
     try:
@@ -920,10 +973,11 @@ def _log_uninstall(removed: bool, error: Exception | None) -> None:
         tz = ZoneInfo("UTC")
     try:
         with RunLog(data_dir, "schedule.uninstall", tz) as log:
-            if error is not None:
-                log.error(error)
-            else:
-                log.event("schedule_uninstalled" if removed else "schedule_not_installed")
+            for kind, (removed, error) in outcomes.items():
+                if error is not None:
+                    log.error(error, kind=kind)
+                else:
+                    log.event("schedule_uninstalled" if removed else "schedule_not_installed", kind=kind)
     except OSError:
         pass  # the schedule is already handled; a log that can't be written doesn't change that
 
@@ -932,3 +986,99 @@ def _log_uninstall(removed: bool, error: Exception | None) -> None:
 def run_scheduled() -> None:
     """The run launchd starts at the brief time. Runs at most once a day."""
     _daily("scheduled", False)
+
+
+# --- check urgent and inbox accept-removals (FR-41, PRD §12.7 Q2; no AI) -----------------------------
+
+
+@check_app.command("urgent")
+def check_urgent_command() -> None:
+    """Remind urgent tasks whose Notes line is still there, and complete removed lines (no AI, no calendar).
+
+    launchd runs it at each reminders.urgent_checks time. It runs once per check time and does nothing
+    before the first check time, in quiet hours, or if that check already ran.
+    """
+    data_dir = config.default_data_dir()
+    try:
+        prefs = config.load_preferences(data_dir / config.PREFERENCES_FILE)
+    except config.PreferencesError as e:
+        raise _fail([f"preferences: {p}" for p in e.problems]) from None
+    with RunLog(data_dir, "check.urgent", prefs.tz) as log:
+        try:
+            with startup_guard(data_dir) as start:  # no Google token: the calendar is never used here
+                now = datetime.now(start.prefs.tz)
+                result = check_urgent(data_dir, start.prefs, now, reminders=reminders_client(), notes=notes_client(), log=log)
+        except RunLockedError as e:
+            log.event("urgent_check", status="locked")
+            typer.echo(f"Skipped: {e}")
+            return
+        except tuple(_GUARD_FAILURES) as e:
+            log.error(e)
+            raise _fail([str(e)]) from None
+        except config.PreferencesError as e:
+            log.error(e)
+            raise _fail([f"preferences: {p}" for p in e.problems]) from None
+    when = f" ({result.check_time:%H:%M} check)" if result.check_time else ""
+    if result.status == "skipped":
+        typer.echo(f"Nothing to do{when}: {_CHECK_SKIP[result.reason]}.")
+        return
+    if result.status in ("blocked", "failed"):
+        raise _fail([f"urgent check{when} didn't run: {result.reason}. Nothing was reminded or completed; the next check tries again."])
+    typer.echo(f"Urgent check{when}: {len(result.reminded)} reminder(s), {len(result.completed)} task(s) done (line removed)"
+               + (f", {result.held} removal(s) held back (see `assistant inbox accept-removals`)" if result.held else "") + ".")  # fmt: skip
+    for t in result.reminded:
+        typer.echo(f"  reminded  {t.id}")
+    for t in result.completed:
+        typer.echo(f"  done      {t.id}")
+    if result.status == "partial":
+        raise _fail([f"a Reminders write failed ({result.reason}); state.json matches what was written"])
+
+
+_CHECK_SKIP = {
+    "no_check_due": "no check time has passed yet today",
+    "quiet_hours": "it's quiet hours",
+    "already_ran": "this check already ran today",
+}
+
+
+@inbox_app.command("accept-removals")
+def inbox_accept_removals(yes: bool = typer.Option(False, "--yes", "-y", help="Don't ask for confirmation.")) -> None:
+    """Complete the tasks whose lines the mass-removal guard held back (PRD §12.7 Q2).
+
+    Reads the notes again first: lines that came back stay open; only lines still gone are completed.
+    """
+    data_dir = config.default_data_dir()
+    try:
+        prefs = config.load_preferences(data_dir / config.PREFERENCES_FILE)
+    except config.PreferencesError as e:
+        raise _fail([f"preferences: {p}" for p in e.problems]) from None
+    with RunLog(data_dir, "inbox.accept_removals", prefs.tz) as log:
+        try:
+            with run_lock(data_dir):
+                plan = plan_accept(data_dir, prefs, reminders=reminders_client(), notes=notes_client(), log=log)
+                if not isinstance(plan, AcceptPlan):
+                    log.event("removals_not_accepted", status=plan)
+                    if plan == "nothing_held":
+                        typer.echo("No removals are held back.")
+                        return
+                    raise _fail([f"can't accept removals now: {plan}. Nothing was changed."])
+                if plan.back:
+                    typer.echo(f"{len(plan.back)} held line(s) are back in Notes; their tasks stay open.")
+                for t in plan.complete:
+                    typer.echo(f"  {_describe(t, prefs.tz)}")
+                if plan.complete and not yes and not typer.confirm(f"Complete {len(plan.complete)} task(s)?", default=False):
+                    log.event("removals_not_accepted", status="declined")
+                    typer.echo("Nothing changed.")
+                    return
+                applied = accept_removals(data_dir, prefs, plan, datetime.now(prefs.tz), reminders=reminders_client(), log=log)
+        except RunLockedError as e:
+            log.error(e)
+            raise _fail([str(e)]) from None
+        except (TaskStoreError, OSError) as e:
+            log.error(e)
+            raise _fail([f"tasks.json couldn't be written ({e.__class__.__name__}); nothing was changed"]) from None
+    typer.echo(f"Done: {len(plan.complete)} task(s) completed.")
+    if plan.blocked_reminders:
+        typer.echo(f"Reminders can't be used now ({plan.blocked_reminders}); the next daily run removes their reminders.")
+    elif applied and applied.error:
+        raise _fail([f"a Reminders delete failed ({applied.error}); the next daily run tries again"])

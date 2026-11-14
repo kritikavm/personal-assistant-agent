@@ -4,6 +4,31 @@ Newest entry at the top. No secrets, tokens or personal data.
 
 ---
 
+## 2026-11-13 · M17 step 4 (urgent re-check, on fakes)
+
+- Plan reviewed first; all 7 choices approved:
+  - an urgent `add` task is also priority `high`;
+  - re-checks remind open urgent tasks not due after today;
+  - with Notes turned off, only `add` tasks are reminded;
+  - removed lines' future reminders are deleted at once;
+  - `tasks edit --urgent/--not-urgent` added;
+  - a busy lock skips the check;
+  - no live check and no `schedule install` until step 6.
+- Built:
+  - `flows/urgent_check.py` with CLI `check urgent`. No Claude, no calendar; it runs once, as the latest check time already passed.
+  - `inbox accept-removals` reads the notes again first.
+  - `held()` keeps future urgent reminders.
+  - Q13 in `add`.
+  - Preference `reminders.urgent_checks`.
+  - The second LaunchAgent `com.assistant.checks`: install, uninstall (both jobs, each even if the other fails) and a `doctor` line.
+  - Log fields `check_time` and `urgent:` keys.
+  - Recorded in ARCHITECTURE §13.5 and §13.7, SECURITY §8, EVALS §10.2.
+- pytest 1231 passed, 1 skipped. 21/21 mutation checks caught. The backup worked (stash entry plus a scratchpad copy of all 14 files), restores were from memory, and the tree was verified byte for byte afterwards.
+- Slip (told to the user): I tried `git checkout examples/preferences.yaml` to undo my own uncommitted line. The auto-mode classifier blocked it, so nothing ran, and I undid the line by editing. The example file stays unchanged: it must match the eval fixture's preferences, and the default applies.
+- Next: step 6 (switch-over), when the user asks.
+
+---
+
 ## 2026-11-12 · M17 step 5 (real Notes reader, read-only)
 
 - Review decisions: HTML heading hint deferred (the script doesn't read `body`; only the ":" rule); Recently Deleted by folder name (English Mac); live check with a counts-only script, not `doctor`; step 5 before step 4. Step 6 note added: check whether Terminal's Notes permission covers the launchd job.

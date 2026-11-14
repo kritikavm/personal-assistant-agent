@@ -488,6 +488,20 @@ Plain code only: no Claude session and no calendar. The startup guard still runs
 
 New lines are **not** imported here (that needs Claude, Q14).
 
+**Built in step 4 (2026-11-13), on fakes; decisions approved by the user the same day:**
+- `flows/urgent_check.py`, CLI `check urgent`. It imports no agent, SDK, calendar or daily-run module (codebase test). The startup guard runs with no Google token, so the calendar is never used.
+- **Which check:** the latest `urgent_checks` time already passed today. A late start counts as the latest time passed, so an 11:00 check that starts at 15:30 is the 15:00 check and runs once. Nothing happens before the first time, in quiet hours, or if that time is already in `state.urgent_checks[today]`. If the run lock is busy, the check is skipped (logged `locked`) and not retried; the next check covers it.
+- **Order:** Reminders preflight and `state.json` → tasks → notes (each blocked → nothing written, nothing recorded) → removals (guard as §13.4) → `tasks.json` once (a failed write → nothing reminded or recorded) → Reminders → `state.json`.
+- **Which tasks:** open, `urgent: true`, not due after today (overdue and undated included). A Notes task counts only if a known line key maps to it and that line is in this read. With `notes_inbox.enabled: false`, only `add` tasks are reminded and nothing is completed.
+- **Reminder:** `Urgent: <title>` (the word "urgent" taken out, one line), notes = the category label, fire time now + 1 min rounded up to a whole minute, then quiet hours. Key `urgent:<task_id>:<fire_at>` (the usual `source_type:source_id:fire_at`), `item_type: task`.
+- **Removed lines:** their tasks are completed and their **future** tracked reminders (`item_type: task`, or Phase 1 `task` ones) deleted at once, so a removed "by 7 pm" line doesn't still fire.
+- **The daily run** keeps future `urgent` reminders (`plan.held`), so a run in the minute before one fires doesn't delete it. Past ones are dropped from `state.json` and left in the list, like timed ones.
+- `state.urgent_checks` keeps 7 days.
+- **`inbox accept-removals`:** takes the lock and reads the notes again. Held lines that are back stay open and are released; lines still gone are completed after `Complete N task(s)? [y/N]` (task titles from `tasks.json`, no note text). Their future reminders are deleted if Reminders can be used, otherwise the next daily run removes them. It refuses if the notes, tasks or `state.json` can't be read, or if the inbox is turned off.
+- **Q13:** `add` sets `urgent: true` and priority `high` when the text I typed contains the whole word "urgent" (FR-33's rule; "urgently" and "not urgent" don't count). Code decides, never Claude, and Claude's title doesn't count. `tasks edit --urgent / --not-urgent` sets or clears it.
+- **Second LaunchAgent:** `com.assistant.checks`, one `StartCalendarInterval` entry per time, same plist rules as the daily job. `schedule install` installs both; with `urgent_checks: []` it removes the checks job. `schedule uninstall` removes each job even if the other fails. `doctor` has an "Urgent checks" line (not installed, times differ, not loaded, unreadable plist). Preferences: `reminders.urgent_checks` (default 11:00 and 15:00, unique, sorted, at most 6, none inside quiet hours).
+- Not run live, and the checks job isn't installed until step 6: before the switch-over the daily run imports nothing from Notes.
+
 ### 13.6 Permission boundaries (additions to §7)
 
 | Layer | Mechanism | Enforces |
@@ -504,7 +518,11 @@ New lines are **not** imported here (that needs Claude, Q14).
 | Many lines vanish at once (Q2) | Inbox importer guard | Nothing completed; listed in `pending_removals`; brief and `doctor` say so; `inbox accept-removals` completes them. |
 | A locked (password-protected) inbox note | Notes returns no plain text | Treated as read error. |
 | Claude's line results invalid after one retry | `submit_daily_plan` handler | The brief is kept; invalid lines are imported by code as written (category: the cleaned heading, or `other`). Logged with field paths only. |
-| Re-check misses its time (Mac asleep) | launchd runs it at wake | Runs once if before the next check time and quiet hours; otherwise skipped and logged. |
+| Re-check misses its time (Mac asleep) | launchd runs it at wake | Runs once, as the latest check time already passed (built 2026-11-13); skipped and logged in quiet hours or if that time already ran. |
+| Re-check: Reminders, `state.json`, tasks or notes unavailable | `check urgent` preflight | Nothing reminded, completed or recorded; logged with the reason; exit 1; the next check tries again. |
+| Re-check: run lock busy | `run_lock` | Skipped, logged `locked`, not retried. |
+| Re-check: `tasks.json` write fails | Task store | Nothing reminded or recorded (`tasks_not_saved`); the next check tries again. |
+| Re-check: a Reminders write fails | `apply_diff` | Later writes skipped; `state.json` matches what was written; the check time is recorded (no duplicate reminders); exit 1. |
 
 ### 13.8 Folder plan and setup (additions to §9 and §11)
 

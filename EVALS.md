@@ -359,7 +359,7 @@ PRD §12, ARCHITECTURE §13, SECURITY §13. Uses the PRD §12.7 decisions of 202
 | Notes order (FR-39) | groups in order; `other` shown as "Others"; heading groups sorted with the other categories; empty groups left out; "*" categories A–Z; case-insensitive categories; due-after-today left out; "(overdue)"; no marker; newlines kept |
 | Timed reminders (FR-40) | 2 h before; skipped when past; quiet hours; all-day not timed; one per item, idempotent |
 | Birthday reminders (FR-40a) | 20:00 the evening before, as the Phase 1 tests; kept through the cleanup, marker removed from notes |
-| Urgent re-checks (FR-41) | line present → one reminder; line gone → completed, no reminder; ran twice → once; late start rules; notes or Reminders blocked → nothing |
+| Urgent re-checks (FR-41) | line present → one reminder; line gone → completed, no reminder; ran twice → once; late start rules; notes or Reminders blocked → nothing. Built in step 4 (2026-11-13): `tests/test_urgent_check.py`, plus Q13 in `test_capture.py` and the checks job in `test_schedule.py` |
 | Cleanup and state (FR-44, FR-45) | version-1 state → future old-rule reminders deleted once, past ones and untracked items untouched; backup on each write; restore drops missing IDs; `--fresh` |
 | Line-result checks (S-24) | unknown or repeated `line_id`, category not allowed, new word, new digit or time → rejected with field paths; fallback import as written |
 | Safety tests 11–14 | SECURITY §13.6 |

@@ -1,8 +1,10 @@
-"""The launchd LaunchAgent that starts `assistant run scheduled` at the brief time (FR-12, ARCHITECTURE §1).
+"""The launchd LaunchAgents: `assistant run scheduled` at the brief time (FR-12, ARCHITECTURE §1), and
+(M17, ARCHITECTURE §13.1) `assistant check urgent` at each `reminders.urgent_checks` time.
 
 `schedule install` renders `launchd/com.assistant.daily.plist.template` from
 `morning_brief.time`, writes it to ~/Library/LaunchAgents and (re)loads it with
-`launchctl`. `doctor` compares the installed plist with the preferences.
+`launchctl`. The checks job is rendered the same way from `com.assistant.checks.plist.template`,
+with one `StartCalendarInterval` entry per time. `doctor` compares both plists with the preferences.
 
 The job runs the project's own `.venv/bin/assistant`, so it needs neither `uv`
 nor a shell, and gets a fixed PATH and no other environment (S-7: no billing
@@ -28,10 +30,12 @@ TEMPLATE = REPO / "launchd" / f"{LABEL}.plist.template"
 PROGRAM = REPO / ".venv" / "bin" / "assistant"
 STDERR_FILE = Path("logs") / "launchd.err"  # under data/
 TIMEOUT = 30  # seconds, for launchctl
+CHECKS_LABEL = "com.assistant.checks"
+CHECKS_TEMPLATE = REPO / "launchd" / f"{CHECKS_LABEL}.plist.template"
 
 
-def plist_path(home: Path | None = None) -> Path:
-    return (home or Path.home()) / "Library" / "LaunchAgents" / f"{LABEL}.plist"
+def plist_path(home: Path | None = None, label: str = LABEL) -> Path:
+    return (home or Path.home()) / "Library" / "LaunchAgents" / f"{label}.plist"
 
 
 def domain() -> str:
@@ -48,9 +52,27 @@ def render(brief_time: time, data_dir: Path) -> bytes:
         "minute": str(brief_time.minute),
         "stderr": str(data_dir / STDERR_FILE),
     }
-    text = Template(TEMPLATE.read_text()).substitute({k: escape(v) for k, v in values.items()})
+    return _render(TEMPLATE, values)
+
+
+def _render(template: Path, values: dict[str, str]) -> bytes:
+    text = Template(template.read_text()).substitute({k: escape(v) for k, v in values.items()})
     data = text.encode()
     plistlib.loads(data)  # refuse to install anything launchd couldn't read
+    return data
+
+
+_INTERVAL = "        <dict>\n            <key>Hour</key>\n            <integer>{h}</integer>\n            <key>Minute</key>\n            <integer>{m}</integer>\n        </dict>\n"
+
+
+def render_checks(times: Sequence[time], data_dir: Path) -> bytes:
+    """The checks job's plist: one calendar interval per check time (at least one)."""
+    if not times:
+        raise ValueError("no check times")
+    values = {"label": CHECKS_LABEL, "program": str(PROGRAM), "repo": str(REPO), "stderr": str(data_dir / STDERR_FILE)}
+    intervals = "".join(_INTERVAL.format(h=int(t.hour), m=int(t.minute)) for t in times)  # integers only
+    data = Template(CHECKS_TEMPLATE.read_text()).substitute({k: escape(v) for k, v in values.items()} | {"intervals": intervals}).encode()
+    plistlib.loads(data)
     return data
 
 
@@ -70,6 +92,40 @@ def installed(home: Path | None = None) -> Installed | None:
         plist = plistlib.load(f)
     when = plist["StartCalendarInterval"]
     return Installed(int(when["Hour"]), int(when["Minute"]), plist["ProgramArguments"][0])
+
+
+@dataclass(frozen=True)
+class InstalledChecks:
+    times: tuple[tuple[int, int], ...]
+    program: str
+
+
+def installed_checks(home: Path | None = None) -> InstalledChecks | None:
+    """The installed checks job's times and program, or None. Raises on an unreadable plist."""
+    path = plist_path(home, CHECKS_LABEL)
+    if not path.exists():
+        return None
+    with path.open("rb") as f:
+        plist = plistlib.load(f)
+    when = plist["StartCalendarInterval"]
+    when = when if isinstance(when, list) else [when]
+    return InstalledChecks(tuple(sorted((int(w["Hour"]), int(w["Minute"])) for w in when)), plist["ProgramArguments"][0])
+
+
+def _hhmm(times) -> str:
+    return ", ".join(f"{h:02d}:{m:02d}" for h, m in times) or "none"
+
+
+def checks_mismatch(current: InstalledChecks | None, times: Sequence[time]) -> list[str]:
+    """What differs between the installed checks job and `reminders.urgent_checks`."""
+    wanted = tuple(sorted((t.hour, t.minute) for t in times))
+    have = current.times if current else ()
+    problems = []
+    if have != wanted:
+        problems.append(f"urgent checks run at {_hhmm(have)} but reminders.urgent_checks is {_hhmm(wanted)}")
+    if current is not None and current.program != str(PROGRAM):
+        problems.append(f"the checks job starts {current.program}, not this project's {PROGRAM}")
+    return problems
 
 
 def mismatch(current: Installed, brief_time: time) -> list[str]:
@@ -98,37 +154,51 @@ def install(brief_time: time, data_dir: Path, home: Path | None = None, launchct
     launchctl = launchctl or (lambda args: run_launchctl(args))
     if not PROGRAM.exists():
         raise ScheduleError(f"{PROGRAM} doesn't exist; run `uv sync` in {REPO} first")
-    data = render(brief_time, data_dir)
+    return _write_and_load(LABEL, render(brief_time, data_dir), data_dir, home, launchctl)
+
+
+def install_checks(times: Sequence[time], data_dir: Path, home: Path | None = None, launchctl: Callable | None = None) -> Path | None:
+    """Write and (re)load the checks job, or remove it if there are no check times. Returns its path, or None."""
+    launchctl = launchctl or (lambda args: run_launchctl(args))
+    if not times:
+        uninstall(home, launchctl, CHECKS_LABEL)
+        return None
+    if not PROGRAM.exists():
+        raise ScheduleError(f"{PROGRAM} doesn't exist; run `uv sync` in {REPO} first")
+    return _write_and_load(CHECKS_LABEL, render_checks(times, data_dir), data_dir, home, launchctl)
+
+
+def _write_and_load(label: str, data: bytes, data_dir: Path, home: Path | None, launchctl: Callable) -> Path:
     # launchd opens StandardErrorPath before applying the job's Umask, so it would create it as 644.
     # Create it first as 600 (S-10); launchd then appends to it and keeps the mode.
     stderr = data_dir / STDERR_FILE
     stderr.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     stderr.touch(mode=0o600, exist_ok=True)
     stderr.chmod(0o600)
-    path = plist_path(home)
+    path = plist_path(home, label)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".plist.tmp")
     tmp.write_bytes(data)
     tmp.chmod(0o644)
     os.replace(tmp, path)
-    launchctl(["bootout", f"{domain()}/{LABEL}"])  # not loaded yet is fine
+    launchctl(["bootout", f"{domain()}/{label}"])  # not loaded yet is fine
     out = launchctl(["bootstrap", domain(), str(path)])
     if out.returncode != 0:
         raise ScheduleError(f"launchctl bootstrap failed (exit {out.returncode}): {(out.stderr or '').strip()}")
     return path
 
 
-def uninstall(home: Path | None = None, launchctl: Callable | None = None) -> bool:
+def uninstall(home: Path | None = None, launchctl: Callable | None = None, label: str = LABEL) -> bool:
     """Unload the job and remove its plist. False if nothing was installed."""
     launchctl = launchctl or (lambda args: run_launchctl(args))
-    path = plist_path(home)
-    launchctl(["bootout", f"{domain()}/{LABEL}"])
+    path = plist_path(home, label)
+    launchctl(["bootout", f"{domain()}/{label}"])
     if not path.exists():
         return False
     path.unlink()
     return True
 
 
-def loaded(launchctl: Callable | None = None) -> bool:
+def loaded(launchctl: Callable | None = None, label: str = LABEL) -> bool:
     launchctl = launchctl or (lambda args: run_launchctl(args))
-    return launchctl(["print", f"{domain()}/{LABEL}"]).returncode == 0
+    return launchctl(["print", f"{domain()}/{label}"]).returncode == 0

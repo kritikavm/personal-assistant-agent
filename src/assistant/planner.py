@@ -113,6 +113,7 @@ class Rule(StrEnum):
     # M17 (plan.py)
     plan = "plan"
     timed_before = "timed_before"
+    urgent_check = "urgent_check"
 
 
 @dataclass(frozen=True)

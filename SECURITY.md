@@ -166,7 +166,7 @@ Related failure-handling tests (PRD §10.6): calendar outage, missing Reminders 
 
 To stop the agent completely and remove its access:
 
-1. **Stop the schedule:** `assistant schedule uninstall` (removes the LaunchAgent plist and unloads it). Check with `launchctl list | grep assistant`.
+1. **Stop the schedule:** `assistant schedule uninstall` (removes the LaunchAgent plist and unloads it; from M17 step 4 it removes both jobs, `com.assistant.daily` and `com.assistant.checks`, each even if the other fails). Check with `launchctl list | grep assistant`.
 2. **Delete the Google token:** remove the Keychain item with service `personal-assistant-agent.google-calendar` and account `oauth-token` (fixed in `integrations/google_auth.py`). Either delete it in the Keychain Access app (login keychain, search for the service name) or run `security delete-generic-password -s personal-assistant-agent.google-calendar -a oauth-token`.
 3. **Revoke Google access:** Google Account → Security → *Third-party apps with account access* → remove this app. This invalidates any copy of the token.
 4. **Optional, full removal:**
