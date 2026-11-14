@@ -9,7 +9,6 @@ import pytest
 
 from assistant.agent import tools as T
 from assistant.agent.tools import Observed, Snapshot, ToolInputError
-from assistant.planner import default_reminders
 from assistant.schemas import CalendarResult, Preferences, Task
 from tests.fakes.scenario import load
 
@@ -138,28 +137,26 @@ def test_tasks_unreadable_is_a_data_gap():
     assert T.tasks(snap, Observed()) == {"available": False, "error": "tasks_corrupt", "tasks": []}
 
 
-# --- get_preferences / get_default_reminders --------------------------------------------------------
+# --- get_preferences --------------------------------------------------------
 
 
 def test_preferences_round_trip():
     snap = snapshot()
     out = T.preferences(snap)
     assert out["timezone"] == "America/Los_Angeles" and Preferences.model_validate(out) == snap.prefs
-    assert out["morning_brief"]["time"] == "08:00" and out["reminders"]["meetings"]["before"] == "1h" and out["quiet_hours"]["start"] == "22:00"
+    assert out["morning_brief"]["time"] == "08:00" and out["reminders"]["timed_before"] == "2h" and out["quiet_hours"]["start"] == "22:00"
 
 
-def test_default_reminders_match_the_planner_without_brief():
-    snap, seen = snapshot(), Observed()
-    out = T.defaults(snap, seen)
-    planner = default_reminders(snap.prefs, snap.calendar.events, snap.tasks, snap.now, include_brief=False)
-    assert [(r["source_id"], r["fire_at"]) for r in out["reminders"]] == [(r.source_id, r.fire_at.isoformat()) for r in planner.reminders]
-    assert {r["source_type"] for r in out["reminders"]} <= {"meeting", "task", "birthday"}
-    assert "evt002" in seen.event_ids and "t-0101" in seen.task_ids
-
-
-def test_default_reminders_without_calendar_are_task_only():
-    out = T.defaults(snapshot(available=False), Observed())
-    assert out["calendar_available"] is False and {r["source_type"] for r in out["reminders"]} == {"task"}
+def test_retired_reminder_keys_are_accepted_but_never_shown():
+    """Decided 2026-11-13: an older preferences file still loads; the Phase 1 rules are ignored and hidden from Claude."""
+    data = T.preferences(snapshot())  # the preferences as written in the file
+    data["reminders"] = {**data["reminders"], "meetings": {"before": "60m"}, "extra_reminders": {"allowed": True, "max_per_item": 2}}
+    prefs = Preferences.model_validate(data)
+    assert prefs.retired_keys() == ["reminders.meetings", "reminders.extra_reminders"]
+    snap = snapshot()
+    snap.prefs = prefs
+    out = T.preferences(snap)
+    assert "meetings" not in out["reminders"] and "extra_reminders" not in out["reminders"] and "tasks_with_deadline" not in out["reminders"]
 
 
 # --- find_free_time --------------------------------------------------------------------------------------
@@ -244,7 +241,7 @@ def test_free_time_bad_arguments(day, minutes):
 def test_each_flow_server_exposes_only_its_read_tools():
     snap = snapshot()
     for flow, expected in [
-        ("run", ["get_preferences", "get_tasks", "get_calendar_events", "get_default_reminders", "find_free_time"]),
+        ("run", ["get_preferences", "get_tasks", "get_calendar_events", "get_inbox", "find_free_time"]),
         ("add", ["get_preferences", "get_tasks"]),
         ("ask", ["get_preferences", "get_tasks", "get_calendar_events", "find_free_time"]),
     ]:

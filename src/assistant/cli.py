@@ -47,7 +47,7 @@ from assistant.integrations.reminders import (
     RemindersScriptError,
 )
 from assistant.logging_setup import BRIEFS_DIR, RunLog
-from assistant.state import STATE_FILE, RestorePlan, State, check_state, load_state, plan_restore, write_restored
+from assistant.state import STATE_FILE, RestorePlan, State, check_state, load_state, parse_marker, plan_restore, write_restored
 from assistant.schemas import CalendarResult, Preferences, Priority, Task, TaskStatus
 from assistant.tasks_store import TaskStore, TaskStoreError, parse_deadline
 
@@ -73,7 +73,7 @@ app.add_typer(inbox_app, name="inbox")
 
 @app.callback()
 def main() -> None:
-    """Personal assistant agent (Phase 1)."""
+    """Personal assistant agent."""
 
 
 @app.command()
@@ -135,6 +135,8 @@ def doctor() -> None:
             typer.echo(f"FAIL  preferences: {problem}")
     else:
         typer.echo(f"OK    preferences: valid (time zone {prefs.timezone}, brief at {prefs.morning_brief.time:%H:%M})")
+        if prefs.retired_keys():
+            typer.echo(f"WARN  preferences: {', '.join(prefs.retired_keys())} no longer used (the daily plan replaced them); delete these lines")
 
     try:
         calendar = check_calendar_scope(google_tokens())
@@ -272,6 +274,11 @@ def _reminders_lines(data_dir: Path) -> list[str]:
     check = check_state(data_dir, items, keep_copy=False)
     if check.state is None:
         lines.append(f"WARN  state.json: {check.problem.value}; reminder writes are blocked until you run `assistant state rebuild`")
+        return lines
+    tracked = {r.reminder_id for r in check.state.reminders.values()}
+    untracked = sum(1 for i in items if i.reminder_id not in tracked and parse_marker(i.notes or "") is not None)
+    if untracked:
+        lines.append(f'WARN  Reminders: {untracked} old item(s) with a [pa:] marker that the agent no longer tracks; it never touches them, so delete them in Reminders if you don\'t need them (FR-44)')
     return lines
 
 
@@ -447,7 +454,7 @@ def reminders_client() -> RemindersClient:
 
 
 def notes_client() -> NotesClient:
-    """The read-only Notes client, used by `doctor` only until the switch-over (M17 step 6). Tests replace it."""
+    """The read-only Notes client (runs, `check urgent`, `inbox accept-removals`, `doctor`). Tests replace it."""
     return MacNotesClient()
 
 
@@ -883,6 +890,7 @@ def _daily(trigger: str, dry_run: bool) -> None:
                         reminders=reminders_client(),
                         notifier=notifier(),
                         log=log,
+                        notes=notes_client(),
                     )
                 )
         except tuple(_GUARD_FAILURES) as e:

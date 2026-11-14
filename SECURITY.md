@@ -1,6 +1,6 @@
 # Security
 
-**Status:** Phase 1 built (M0–M15); M17 (Notes inbox) designed, not built: see §13 · **Last updated:** 2026-10-30
+**Status:** Phase 1 built (M0–M15); M17 steps 1–5 built, step 6 part A (switch-over code, fakes) built 2026-11-13, live switch-over pending: see §13 · **Last updated:** 2026-11-13
 
 This document describes how the personal assistant agent limits what it can do. It summarises the security parts of [PRD.md](PRD.md) (requirement IDs S-x, FR-x) and [ARCHITECTURE.md](ARCHITECTURE.md). Where these documents disagree, the PRD wins. §12 records how the gaps from the first security review were resolved.
 
@@ -36,7 +36,8 @@ What Claude may call in each flow (enforced by the `PreToolUse` hook, deny by de
 | `get_preferences` | ✅ | ✅ | ✅ | read |
 | `get_tasks` | ✅ open tasks only (FR-11a) | ✅ (completed on request) | ✅ (completed on request) | read |
 | `get_calendar_events` (today…+7, no attendees or descriptions) | ✅ | ❌ | ✅ | read |
-| `get_default_reminders` | ✅ | ❌ | ❌ | read (code-computed) |
+| `get_default_reminders` | removed at the M17 switch-over (2026-11-13) | ❌ | ❌ | (was read, code-computed) |
+| `get_inbox` (M17) | ✅ | ❌ | ❌ | read (Notes lines, untrusted) |
 | `find_free_time` | ✅ | ❌ | ✅ | read (code-computed) |
 | `submit_daily_plan` | ✅ | ❌ | ❌ | proposal |
 | `submit_task` | ❌ | ✅ | ❌ | proposal |
@@ -224,7 +225,7 @@ All seven gaps from the first review are now applied to PRD.md and ARCHITECTURE.
 | 6 | OAuth client file location | `data/secrets/`, `600`, gitignored (S-10) |
 | 7 | SDK session transcripts | Resolved in M7: sessions run with `--no-session-persistence`; verified no transcript is written (S-16). |
 
-## 13. M17: Apple Notes inbox (designed, not built)
+## 13. M17: Apple Notes inbox (built; live switch-over pending)
 
 PRD §12 (S-21–S-24), ARCHITECTURE §13. Uses the PRD §12.7 decisions of 2026-10-30.
 

@@ -290,7 +290,7 @@ def test_doctor_reports_a_crash(doctor_data, monkeypatch):
 
 def test_doctor_notes_turned_off(doctor_data, monkeypatch):
     p = doctor_data / "preferences.yaml"
-    p.write_text(p.read_text() + "\nnotes_inbox:\n  enabled: false\n") if "notes_inbox:" not in p.read_text() else p.write_text(p.read_text().replace("notes_inbox:\n", "notes_inbox:\n  enabled: false\n", 1))
+    p.write_text(p.read_text().replace("  enabled: true", "  enabled: false", 1))
     fake = FakeNotes()
     lines = notes_lines(monkeypatch, fake)
     assert lines == ["OK    Notes: inbox turned off in preferences (notes_inbox.enabled: false)"] and fake.calls == []

@@ -38,10 +38,11 @@ def example() -> dict:
         (lambda d: d["morning_brief"].update(time="8am"), "morning_brief.time"),
         (lambda d: d["morning_brief"].update(time="25:00"), "morning_brief.time"),
         (lambda d: d["working_hours"].update(start="19:00"), "working_hours"),
-        (lambda d: d["reminders"]["meetings"].update(before="soon"), "reminders.meetings.before"),
-        (lambda d: d["reminders"]["meetings"].update(before="0m"), "reminders.meetings.before"),
-        (lambda d: d["reminders"]["meetings"].update(before="8d"), "reminders.meetings.before"),
-        (lambda d: d["reminders"]["extra_reminders"].update(max_per_item=50), "reminders.extra_reminders.max_per_item"),
+        (lambda d: d["reminders"].update(timed_before="soon"), "reminders.timed_before"),
+        (lambda d: d["reminders"].update(timed_before="0m"), "reminders.timed_before"),
+        (lambda d: d["reminders"].update(timed_before="8d"), "reminders.timed_before"),
+        (lambda d: d["reminders"].update(urgent_checks=["11:00", "11:00"]), "reminders.urgent_checks"),
+        (lambda d: d["reminders"]["birthdays"].update(evening_before="8pm"), "reminders.birthdays.evening_before"),
         (lambda d: d.update(default_priority="urgent"), "default_priority"),
         (lambda d: d.update(categories=[]), "categories"),
         (lambda d: d.update(categories=["job", "Job"]), "categories"),
@@ -240,3 +241,18 @@ def test_finder_ds_store_is_ignored(tmp_path):
     (d / "notes.json").write_text("{}")
     (d / "notes.json").chmod(0o644)
     assert [i.path.name for i in config.permission_issues(d)] == ["notes.json"]
+
+
+def test_retired_reminder_keys_still_load_and_doctor_warns(tmp_path, monkeypatch):
+    """Decided 2026-11-13 (M17 step 6): an older file with the Phase 1 rules keeps working; doctor says to delete them."""
+    data = example()
+    data["reminders"] |= {"meetings": {"before": "60m"}, "tasks_with_deadline": {"morning_of_due_day": "08:00", "before_deadline": "60m"},
+                          "extra_reminders": {"allowed": True, "max_per_item": 2}}  # fmt: skip
+    (tmp_path / "data").mkdir(mode=0o700)
+    path = write_prefs(tmp_path / "data" / "preferences.yaml", data)
+    prefs = config.load_preferences(path)
+    assert prefs.retired_keys() == ["reminders.meetings", "reminders.tasks_with_deadline", "reminders.extra_reminders"]
+    monkeypatch.setattr(config, "default_data_dir", lambda: tmp_path / "data")
+    out = CliRunner().invoke(app, ["doctor"])
+    assert "WARN  preferences: reminders.meetings, reminders.tasks_with_deadline, reminders.extra_reminders no longer used" in out.output
+    assert "OK    preferences: valid" in out.output

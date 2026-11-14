@@ -110,7 +110,8 @@ def example_prefs() -> dict:
 def test_example_preferences_are_valid():
     p = Preferences.model_validate(example_prefs())
     assert p.morning_brief.time == time(8, 0)
-    assert p.reminders.meetings.before == timedelta(hours=1)
+    assert p.reminders.timed_before == timedelta(hours=2) and p.reminders.urgent_checks == [time(11, 0), time(15, 0)]
+    assert p.retired_keys() == []
     assert p.quiet_hours.start == time(22, 0) and p.quiet_hours.end == time(7, 0)
     assert p.default_priority is Priority.medium
     assert str(p.tz) == "America/Los_Angeles"
@@ -118,5 +119,5 @@ def test_example_preferences_are_valid():
 
 def test_duration_in_hours():
     data = example_prefs()
-    data["reminders"]["meetings"]["before"] = "2h"
-    assert Preferences.model_validate(data).reminders.meetings.before == timedelta(hours=2)
+    data["reminders"]["timed_before"] = "3h"
+    assert Preferences.model_validate(data).reminders.timed_before == timedelta(hours=3)

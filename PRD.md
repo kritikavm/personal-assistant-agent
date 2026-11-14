@@ -1,6 +1,6 @@
 # Personal Assistant Agent — Product Requirements Document
 
-**Status:** Phase 1 built (M0–M15); Phase 2 M17 (Notes inbox, daily plan reminder) designed, not built (§12) · **Last updated:** 2026-10-30
+**Status:** Phase 1 built (M0–M15); M17 steps 1–5 built, step 6 part A (switch-over code, fakes) built 2026-11-13, live switch-over pending (§12) · **Last updated:** 2026-11-13
 
 ---
 
@@ -340,7 +340,7 @@ reminders:
 categories: [shopping, job, plants, learning, personal, errands, other]
 ```
 
-Removed: `reminders.meetings`, `reminders.tasks_with_deadline`, `reminders.extra_reminders`. Category names are matched case-insensitively. In the plan, a category is shown with its first letter capitalised, and `other` is shown as **Others**. A block heading that doesn't obviously mean a listed category is a category of its own (a heading group) even though it isn't in this list (Q6). `quiet_hours`, `morning_brief`, `working_hours`, `calendars` are unchanged. After changing `urgent_checks`, I run `assistant schedule install` again; `doctor` warns if the schedule differs.
+Removed: `reminders.meetings`, `reminders.tasks_with_deadline`, `reminders.extra_reminders` (decided 2026-11-13: an older file that still has them keeps loading; they're ignored, never shown to Claude, and `doctor` warns to delete them). Category names are matched case-insensitively. In the plan, a category is shown with its first letter capitalised, and `other` is shown as **Others**. A block heading that doesn't obviously mean a listed category is a category of its own (a heading group) even though it isn't in this list (Q6). `quiet_hours`, `morning_brief`, `working_hours`, `calendars` are unchanged. After changing `urgent_checks`, I run `assistant schedule install` again; `doctor` warns if the schedule differs.
 
 ### 12.5 Safety and privacy (M17)
 
@@ -381,4 +381,4 @@ Removed: `reminders.meetings`, `reminders.tasks_with_deadline`, `reminders.extra
 | Q13 | Urgent for `add` tasks: `add` has priority, not "urgent". | Code also sets `urgent` when the `add` text contains the word "urgent". Priority `high` alone isn't urgent. |
 | Q14 | Lines added after the morning run wait until the next morning (Claude runs once a day), so a new urgent line isn't re-checked that day. | Accept. `run now` imports them on demand (one Claude session). |
 | Q15 | Ticking a Notes checklist box doesn't remove the line, and AppleScript's plain text doesn't show the tick. | Ticks don't count; delete the line to complete a task. Setup and README say so. |
-| Q16 | Evals: the `extras` set and the extras parts of the injection and repeat sets no longer apply. | Retire `extras` (results stay in the history), rewrite those checks for the plan; run the full rerun (M16) **after** M17, not before, so it covers the new prompts. |
+| Q16 | Evals: the `extras` set and the extras parts of the injection and repeat sets no longer apply. | Retire `extras` (results stay in the history), rewrite those checks for the plan; run the full rerun (M16) **after** M17, not before, so it covers the new prompts. **Done 2026-11-13** (M17 step 6): `extras` retired, the injection, repeat and failure checks rewritten for the plan (EVALS §10.5b). |

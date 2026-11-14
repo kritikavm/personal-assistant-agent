@@ -7,7 +7,7 @@ model forbids unknown fields and validates strictly.
 import re
 from datetime import date, datetime, time, timedelta
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
@@ -129,30 +129,20 @@ class TimeRange(_Strict):
     end: ClockTime
 
 
-class MeetingRule(_Strict):
-    before: Duration
-
-
-class TaskDeadlineRule(_Strict):
-    morning_of_due_day: ClockTime
-    before_deadline: Duration
-
-
 class BirthdayRule(_Strict):
     evening_before: ClockTime
 
 
-class ExtraReminders(_Strict):
-    allowed: bool
-    max_per_item: int = Field(ge=0, le=5)
-    examples: list[NonEmptyStr] = []
+RETIRED_REMINDER_KEYS = ("meetings", "tasks_with_deadline", "extra_reminders")  # PRD §12.6: removed at the M17 switch-over
 
 
 class ReminderRules(_Strict):
-    meetings: MeetingRule
-    tasks_with_deadline: TaskDeadlineRule
     birthdays: BirthdayRule
-    extra_reminders: ExtraReminders
+    # Retired Phase 1 rules (decided 2026-11-13): still accepted so an older preferences file keeps working,
+    # but never read, never shown to Claude (excluded from dumps), and `doctor` warns to delete them.
+    meetings: Any = Field(default=None, exclude=True)
+    tasks_with_deadline: Any = Field(default=None, exclude=True)
+    extra_reminders: Any = Field(default=None, exclude=True)
     timed_before: Duration = timedelta(minutes=120)  # M17 (FR-40): one reminder before each timed item today
     urgent_checks: list[ClockTime] = [time(11, 0), time(15, 0)]  # M17 (FR-41): `check urgent` times; [] = no checks job
 
@@ -249,6 +239,10 @@ class Preferences(_Strict):
     def tz(self) -> ZoneInfo:
         return ZoneInfo(self.timezone)
 
+    def retired_keys(self) -> list[str]:
+        """Phase 1 reminder rules still in the file; they're ignored (`doctor` warns)."""
+        return [f"reminders.{k}" for k in RETIRED_REMINDER_KEYS if getattr(self.reminders, k) is not None]
+
 
 # --- Calendar (FR-1–FR-3, ARCHITECTURE §3 get_calendar_events) ----------------------------
 
@@ -291,16 +285,6 @@ class CalendarResult(_Strict):
 
 
 # --- Extra reminders (FR-14.3, FR-17, ARCHITECTURE §3 submit_daily_plan) -------------------
-
-
-class ExtraReminderProposal(_Strict):
-    """One extra reminder Claude proposes. The planner checks it further (FR-18)."""
-
-    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-    fire_at: AwareDatetime
-    source_type: Literal["meeting", "task", "birthday"]
-    source_id: NonEmptyStr
-    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
 # --- Task capture (FR-7–FR-10, ARCHITECTURE §3 submit_task) ------------------------------------
@@ -352,12 +336,7 @@ class BriefText(_Strict):
     data_gaps: list[ShortText] = Field(default_factory=list, max_length=10)
 
 
-class DailyPlanProposal(_Strict):
-    brief: BriefText
-    extra_reminders: list[ExtraReminderProposal] = Field(default_factory=list, max_length=20)
-
-
-# --- M17 daily plan: brief text and the new inbox lines (ARCHITECTURE §13.2) ---------------------------------
+# --- Daily plan: brief text and the new inbox lines (ARCHITECTURE §13.2) ---------------------------------
 
 LineId = Annotated[str, StringConstraints(pattern=r"^l-\d{3,4}$")]
 
@@ -379,8 +358,8 @@ class InboxLineResult(_Strict):
         return self
 
 
-class InboxPlanProposal(_Strict):
-    """What Claude submits in the M17 run: the brief text and one result per new inbox line."""
+class DailyPlanProposal(_Strict):
+    """What Claude submits in the daily run: the brief text and one result per new inbox line."""
 
     brief: BriefText
     inbox: list[InboxLineResult] = Field(default_factory=list, max_length=500)

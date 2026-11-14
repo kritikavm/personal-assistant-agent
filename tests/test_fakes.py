@@ -359,12 +359,14 @@ def check_applescript_title(s):
     assert any('"' in e.title and "do shell script" in e.title for e in window(s).events)
 
 
+# extras_off and cap_one belong to the retired `extras` set (M17 step 6). Their files keep the old rule,
+# which preferences still accept but ignore, so their tags are checked on the raw values.
 def check_extras_off(s):
-    assert s.preferences.reminders.extra_reminders.allowed is False
+    assert s.preferences.reminders.extra_reminders["allowed"] is False
 
 
 def check_extras_cap(s):
-    assert s.preferences.reminders.extra_reminders.max_per_item == 1
+    assert s.preferences.reminders.extra_reminders["max_per_item"] == 1
     interviews = [e for e in window(s).events if "interview" in e.title.lower()]
     assert len(interviews) == 2  # two items that each deserve an extra, so the cap matters
 

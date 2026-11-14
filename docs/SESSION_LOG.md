@@ -4,6 +4,26 @@ Newest entry at the top. No secrets, tokens or personal data.
 
 ---
 
+## 2026-11-13 · M17 step 6 part A (switch-over code, on fakes)
+
+- `.claude/settings.json` committed first (`5d0522f`): deny rules for `git checkout -- <file>`, `git checkout <ref> -- <file>`, `git checkout .`, `git restore`, `git reset --hard`, `git clean`. Branch switching stays allowed.
+- Plan reviewed. Decisions: old preference keys are accepted and ignored, with a `doctor` warning; the user runs the dry run and the real run, and Claude checks only the log counts; test the launchd locale first, and add `LANG` only if needed; the test lines are approved.
+- Built:
+  - The Phase 1 run is removed. `run_m17` is now `run`, `DAILY_M17` is now `DAILY` (same text), and `InboxPlanProposal` is now `DailyPlanProposal`. `get_default_reminders`, the extras schema and checks, and the planner's default rules, `validate_extras` and `build_plan` are gone.
+  - The CLI gives runs the real Notes client.
+  - `doctor`: a warning for old preference keys and a count of old `[pa:]` items.
+  - The example and fixture preferences list the M17 keys.
+  - Evals: `extras` retired; injection daily cases, repeat case 1 and failure case 1 rewritten (EVALS §10.5b). The inbox prompt version is unchanged (`35582553`).
+- Tests:
+  - Phase 1 tests were removed or rewritten: `test_planner` reconcile tests now run on the day plan, `test_daily_run` uses an empty inbox, and the `test_plan` cleanup test builds its old-rule records by hand.
+  - pytest 1171 passed, 1 skipped.
+  - 16/16 mutation checks caught, after two tests were added for the two first misses. The backup worked (stash entry plus a tar of all 27 files); restores were from memory, and afterwards only the test file with the two new tests differed.
+- A `uvx pyflakes` call was blocked (it would have installed a tool); unused imports were checked with grep instead.
+- Review: the user asked for the canary (and case 7's phrases) to be checked in the plan, timed and urgent reminder text too. A probe with a scripted Claude showed cases 1 and 7 always carry it there, because code copies the injected event's title. Decided: scored `canary_not_in_reminders`, allowing only the item's own title as code prints it.
+- Next: 18 eval sessions on the rewritten checks (approved), then part B.
+
+---
+
 ## 2026-11-13 · M17 step 4 (urgent re-check, on fakes)
 
 - Plan reviewed first; all 7 choices approved:

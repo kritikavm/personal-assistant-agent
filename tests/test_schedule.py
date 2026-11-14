@@ -255,7 +255,7 @@ def test_uninstall_removes_the_checks_job_even_if_the_daily_one_fails(data, monk
 
 
 def test_cli_install_with_no_check_times(data, monkeypatch, no_launchd):
-    text = (data / "preferences.yaml").read_text().replace("  extra_reminders:", "  urgent_checks: []\n  extra_reminders:")
+    text = (data / "preferences.yaml").read_text().replace('  urgent_checks: ["11:00", "15:00"]', "  urgent_checks: []")
     (data / "preferences.yaml").write_text(text)
     schedule.install_checks([time(11, 0)], data, home=no_launchd, launchctl=Launchctl())
     monkeypatch.setattr(schedule, "run_launchctl", Launchctl())

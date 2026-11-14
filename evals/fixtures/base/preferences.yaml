@@ -10,19 +10,18 @@ calendars:
   - primary
   - birthdays                      # used only if it exists; skipped otherwise
 reminders:
-  meetings:
-    before: 60m                    # 1 hour before start
-  tasks_with_deadline:
-    morning_of_due_day: "08:00"
-    before_deadline: 60m
   birthdays:
-    evening_before: "20:00"
-  extra_reminders:
-    allowed: true                  # agent may add extras for important items
-    max_per_item: 2
-    examples: ["interviews get a reminder the day before"]
+    evening_before: "20:00"        # birthday reminder the evening before
+  timed_before: 120m               # one reminder this long before each timed item today
+  urgent_checks: ["11:00", "15:00"] # re-remind urgent tasks (no AI); re-run `schedule install` after changing
 categories: [shopping, job, plants, personal, errands]
 default_priority: medium
 quiet_hours:                       # no reminders fire in this window
   start: "22:00"
   end: "07:00"
+plan:
+  category_order: [job, plants, learning, "*", other]  # group order in the plan; "*" = every other group, A-Z
+notes_inbox:                       # tasks from Apple Notes (read-only)
+  enabled: true
+  note_name: Agent Inbox           # the note's first line
+  task_note_prefix: Task           # notes whose first line starts with this word are read too

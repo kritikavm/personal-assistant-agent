@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from assistant import plan as P
 from assistant.logging_setup import sanitize
 from assistant.plan import build_day_plan, held, plan_notes, plan_title, timed_items, urgent_untimed
-from assistant.planner import QuietOutcome, Rule, Skip, apply_diff, brief_not_past, build_plan, local_at, reconcile
+from assistant.planner import PlannedReminder, QuietOutcome, Rule, Skip, apply_diff, brief_not_past, local_at, reconcile
 from assistant.schemas import CalendarEvent, Preferences, Task
 from assistant.state import ItemType, ReminderKind, ReminderRecord, SourceType, State, content_hash, parse_marker
 from tests.fakes import FakeReminders
@@ -315,8 +315,12 @@ def test_timed_reminders_only_for_today():
 def test_birthday_reminders_cover_the_window():
     prefs, events, tasks, now = day_inputs("base")
     plan = build_day_plan(prefs, events, tasks, now)
-    old = build_plan(prefs, events, tasks, now)
-    assert {(r.key, r.title) for r in by_type(plan, SourceType.birthday)} == {(r.key, r.title) for r in old.reminders if r.source_type is SourceType.birthday}
+    # The same keys and titles the Phase 1 rule gave (checked against it before it was removed, 2026-11-13).
+    assert {(r.key, r.title) for r in by_type(plan, SourceType.birthday)} == {
+        ("birthday:bdaycal01:2026-10-30T20:00:00-07:00", "Tomorrow: Alex Morgan's birthday"),
+        ("birthday:bdaytype01:2026-11-01T20:00:00-08:00", "Tomorrow: Jordan Lee's birthday"),
+        ("birthday:evt019:2026-11-02T20:00:00-08:00", "Tomorrow: Grandpa Joe's Birthday"),
+    }
 
 
 # --- Reconcile, cleanup and idempotency (FR-43, FR-44) ----------------------------------------------------
@@ -469,14 +473,29 @@ def test_item_type_must_fit_the_source_type(source_type, item_type, error):
         record(source_type, "2026-11-02" if source_type is SourceType.plan else "x1", item_type)
 
 
+def phase1_reminders(events) -> list[PlannedReminder]:
+    """Old-rule reminders as the removed Phase 1 planner wrote them (body None = `[pa:]` marker notes)."""
+    bday = next(e for e in events if e.id == "bday202")
+    title = bday.title if "birthday" in bday.title.lower() else f"{bday.title}'s birthday"
+    rows = [
+        ("Fake meeting at 07:00", at(2026, 11, 1, 21, 59), SourceType.meeting, "evt201", ReminderKind.default),  # past by NOW
+        ("Fake meeting at 09:30", at(2026, 11, 2, 8, 30), SourceType.meeting, "evt202", ReminderKind.default),
+        ("Due at 19:00: LinkedIn post by 7 pm", at(2026, 11, 2, 18), SourceType.task, "t-0201", ReminderKind.default),
+        ("Due today: Pay rent", at(2026, 11, 3, 8), SourceType.task, "t-0205", ReminderKind.default),
+        ("Prep for the 14:00", at(2026, 11, 2, 13), SourceType.meeting, "evt203", ReminderKind.extra),
+        ("Morning brief ready (briefs/2026-11-01.md)", at(2026, 11, 1, 8, 1), SourceType.brief, "2026-11-01", ReminderKind.default),
+        (f"Tomorrow: {title}", at(2026, 11, 2, 20), SourceType.birthday, "bday202", ReminderKind.default),
+    ]
+    return [PlannedReminder(t, when, st, sid, kind, Rule.plan) for t, when, st, sid, kind in rows]
+
+
 def test_old_rule_cleanup_on_the_first_m17_run():
     """FR-44: a Phase 1 run, then the first M17 run the next morning."""
     prefs, events, tasks, _ = day_inputs()
     state, client = State(), FakeReminders()
     yesterday = at(2026, 11, 1, 8)
-    old_events = load("plan_day").calendar_client().list_events(date(2026, 11, 1), date(2026, 11, 8)).events
-    old = build_plan(prefs, old_events, tasks, yesterday)
-    apply_diff(reconcile(old.reminders, state, yesterday), client, state)
+    old = phase1_reminders(events)  # what a Phase 1 run on 2026-11-01 left tracked, with [pa:] markers
+    apply_diff(reconcile(old, state, yesterday), client, state)
     hand_made = client.create("Hand-made [pa:default:task:t-0201:2026-11-02T08:00:00-08:00]", at(2026, 11, 2, 9), "[pa:default:task:t-0201:2026-11-02T08:00:00-08:00]")
     old_types = {r.source_type for r in state.reminders.values()}
     assert {SourceType.meeting, SourceType.task, SourceType.birthday, SourceType.brief} <= old_types

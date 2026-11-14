@@ -363,3 +363,32 @@ def test_runs_do_not_retry_a_timeout():
     from assistant.flows import daily_run
 
     assert "_retry_timeout_once" not in inspect.getsource(daily_run)
+
+
+def test_doctor_counts_old_marked_items_it_no_longer_tracks(doctor_dir, monkeypatch):
+    """FR-44 (M17 step 6): untracked items with a [pa:] marker are counted for me to delete; never touched."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from assistant.integrations.reminders import ReminderItem
+    from assistant.state import ItemType, ReminderKind, ReminderRecord, SourceType, State, content_hash, save_state
+
+    fire = datetime(2026, 11, 14, 8, 1, tzinfo=ZoneInfo("America/Los_Angeles"))
+    tracked = ReminderRecord(reminder_id=RID, title="Today's Plan", fire_at=fire, source_type=SourceType.plan, source_id="2026-11-14",
+                             kind=ReminderKind.default, content_hash=content_hash("default", "plan:2026-11-14", "x"), item_type=ItemType.plan)  # fmt: skip
+    save_state(doctor_dir, State(reminders={tracked.key: tracked}))
+    items = [
+        ReminderItem(reminder_id=RID, title="Today's Plan", notes=""),
+        ReminderItem(reminder_id="x-apple-reminder://AAAAAAAA-0000-4000-8000-000000000002", title="Old", notes="[pa:default:meeting:e1:2026-10-28T09:30:00-07:00]"),
+        ReminderItem(reminder_id="x-apple-reminder://AAAAAAAA-0000-4000-8000-000000000003", title="Old brief", notes="[pa:default:brief:2026-10-27:2026-10-27T08:01:00-07:00]"),
+        ReminderItem(reminder_id="x-apple-reminder://AAAAAAAA-0000-4000-8000-000000000004", title="Made by hand", notes="call mum"),
+    ]
+    rem = FakeReminders(items=items)
+    out = doctor_with(monkeypatch, rem)
+    assert "WARN  Reminders: 2 old item(s) with a [pa:] marker that the agent no longer tracks" in out.output
+    assert rem.writes() == []
+
+
+def test_doctor_has_no_old_items_line_when_there_are_none(doctor_dir, monkeypatch):
+    out = doctor_with(monkeypatch, FakeReminders())
+    assert "no longer tracks" not in out.output

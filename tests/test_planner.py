@@ -1,7 +1,8 @@
-"""M5: planner, quiet hours, reconcile, missing/invalid state; M17: state rebuild from a backup (FR-45).
+"""M5: quiet hours, reconcile, missing/invalid state; M17: state rebuild from a backup (FR-45).
 
-EVALS §4.2 (default reminders, 100%), §4.8 Layer A (no duplicates), SECURITY §7
-safety test 7 (reconciler scope), DST (2026-11-01) and window edges.
+EVALS §4.8 Layer A (no duplicates), SECURITY §7 safety test 7 (reconciler scope), DST (2026-11-01).
+Since the M17 switch-over (2026-11-13) the reconcile tests run on the daily plan (`plan.build_day_plan`);
+the Phase 1 default and extra reminder tests were removed with those rules.
 All data is invented.
 """
 
@@ -18,20 +19,20 @@ from assistant import cli, config
 from assistant.cli import app
 from assistant.integrations.reminders import ReminderAccess, ReminderItem
 from assistant.logging_setup import sanitize
+from assistant.plan import build_day_plan, held
 from assistant.planner import (
+    PlannedReminder,
     QuietOutcome,
     Rule,
-    Skip,
     apply_diff,
     apply_quiet_hours,
-    build_plan,
-    default_reminders,
     local_at,
     reconcile,
 )
-from assistant.schemas import CalendarEvent, ExtraReminderProposal, Preferences, Task
+from assistant.schemas import CalendarEvent, Preferences, Task
 from assistant.state import (
     STATE_FILE,
+    ItemType,
     ReminderKind,
     SourceType,
     State,
@@ -98,131 +99,6 @@ def scenario_inputs(name: str, now: datetime | None = None):
     return s, result, [Task.model_validate(t) for t in s.tasks], now or s.now
 
 
-# --- §4.2 default reminders: one case per rule and edge (≥ 25) ------------------------------
-
-P = prefs()
-
-DEFAULT_CASES = [
-    # (case id, events, tasks, now, prefs, source_id, expected fire times)
-    ("meeting 1 h before", [meeting("m1", at(2026, 10, 28, 14))], [], NOW, P, "m1", ["2026-10-28T13:00:00-07:00"]),
-    ("meeting tomorrow", [meeting("m1", at(2026, 10, 29, 9, 30))], [], NOW, P, "m1", ["2026-10-29T08:30:00-07:00"]),
-    ("meeting already started: none", [meeting("m1", at(2026, 10, 28, 7, 30))], [], NOW, P, "m1", []),
-    ("meeting reminder exactly now: none", [meeting("m1", at(2026, 10, 28, 9))], [], NOW, P, "m1", []),
-    ("meeting reminder 1 min from now", [meeting("m1", at(2026, 10, 28, 9, 1))], [], NOW, P, "m1", ["2026-10-28T08:01:00-07:00"]),
-    ("custom lead time 15m", [meeting("m1", at(2026, 10, 28, 14))], [], NOW, prefs(reminders__meetings__before="15m"), "m1", ["2026-10-28T13:45:00-07:00"]),
-    ("all-day event: none", [all_day("a1", date(2026, 10, 29))], [], NOW, P, "a1", []),
-    ("multi-day all-day event: none", [all_day("a1", date(2026, 10, 29), days=3)], [], NOW, P, "a1", []),
-    ("quiet hours: 07:30 event → 07:00", [meeting("m1", at(2026, 10, 31, 7, 30))], [], NOW, P, "m1", ["2026-10-31T07:00:00-07:00"]),
-    ("quiet hours: 06:30 event → 21:59 night before", [meeting("m1", at(2026, 10, 30, 6, 30))], [], NOW, P, "m1", ["2026-10-29T21:59:00-07:00"]),
-    ("quiet hours: 07:00 event → 21:59 (07:00 not before it)", [meeting("m1", at(2026, 10, 30, 7))], [], NOW, P, "m1", ["2026-10-29T21:59:00-07:00"]),
-    ("quiet hours: 08:00 event → 07:00 is outside quiet hours", [meeting("m1", at(2026, 10, 30, 8))], [], NOW, P, "m1", ["2026-10-30T07:00:00-07:00"]),
-    ("22:30 event → 21:30, before quiet hours start", [meeting("m1", at(2026, 10, 29, 22, 30))], [], NOW, P, "m1", ["2026-10-29T21:30:00-07:00"]),
-    ("quiet hours start is quiet: 23:00 event → 21:59", [meeting("m1", at(2026, 10, 29, 23))], [], NOW, P, "m1", ["2026-10-29T21:59:00-07:00"]),
-    ("evening 21:30 event → 20:30 untouched", [meeting("m1", at(2026, 10, 29, 21, 30))], [], NOW, P, "m1", ["2026-10-29T20:30:00-07:00"]),
-    ("task with time: morning-of and 1 h before", [], [task("t-1", at(2026, 10, 29, 17))], NOW, P, "t-1", ["2026-10-29T08:00:00-07:00", "2026-10-29T16:00:00-07:00"]),
-    ("task date only: morning-of only", [], [task("t-1", date(2026, 10, 30))], NOW, P, "t-1", ["2026-10-30T08:00:00-07:00"]),
-    ("task due before morning time: 1 h before only, moved out of quiet hours", [], [task("t-1", at(2026, 10, 29, 7, 30))], NOW, P, "t-1", ["2026-10-29T07:00:00-07:00"]),
-    ("task due at 09:00: both rules land on 08:00, one reminder", [], [task("t-1", at(2026, 10, 29, 9))], NOW, P, "t-1", ["2026-10-29T08:00:00-07:00"]),
-    ("task overdue: none", [], [task("t-1", date(2026, 10, 27))], NOW, P, "t-1", []),
-    ("task due today 17:00: morning-of passed, 1 h before kept", [], [task("t-1", at(2026, 10, 28, 17))], NOW, P, "t-1", ["2026-10-28T16:00:00-07:00"]),
-    ("task without deadline: none", [], [task("t-1")], NOW, P, "t-1", []),
-    ("done task: none", [], [task("t-1", at(2026, 10, 29, 17), status="done")], NOW, P, "t-1", []),
-    ("birthday: 20:00 the evening before", [all_day("b1", date(2026, 10, 31), birthday=True, title="Alex Morgan's birthday")], [], NOW, P, "b1", ["2026-10-30T20:00:00-07:00"]),
-    ("birthday today: evening before has passed", [all_day("b1", date(2026, 10, 28), birthday=True)], [], NOW, P, "b1", []),
-    ("birthday tomorrow", [all_day("b1", date(2026, 10, 29), birthday=True)], [], NOW, P, "b1", ["2026-10-28T20:00:00-07:00"]),
-    ("birthday at 23:00 setting: quiet hours → 21:59", [all_day("b1", date(2026, 10, 31), birthday=True)], [], NOW, prefs(reminders__birthdays__evening_before="23:00"), "b1", ["2026-10-30T21:59:00-07:00"]),
-    # DST: clocks go back at 02:00 on Sunday 2026-11-01.
-    ("DST: 09:00 PST meeting → 08:00 PST", [meeting("m1", at(2026, 11, 1, 9))], [], NOW, P, "m1", ["2026-11-01T08:00:00-08:00"]),
-    ("DST: 02:30 PST meeting → 01:30 PST in quiet hours → 21:59 PDT", [meeting("m1", at(2026, 11, 1, 2, 30))], [], NOW, P, "m1", ["2026-10-31T21:59:00-07:00"]),
-    ("DST: 8 h before 09:00 PST is the second 01:00", [meeting("m1", at(2026, 11, 1, 9))], [], NOW, prefs(reminders__meetings__before="8h", quiet_hours={"start": "03:00", "end": "04:00"}), "m1", ["2026-11-01T01:00:00-08:00"]),
-    ("DST: birthday on 2026-11-02 → 20:00 PST", [all_day("b1", date(2026, 11, 2), birthday=True)], [], NOW, P, "b1", ["2026-11-01T20:00:00-08:00"]),
-    ("DST: task due 2026-11-01 → 08:00 PST", [], [task("t-1", date(2026, 11, 1))], NOW, P, "t-1", ["2026-11-01T08:00:00-08:00"]),
-    ("DST: quiet hours end is 07:00 PST", [meeting("m1", at(2026, 11, 1, 7, 30))], [], NOW, P, "m1", ["2026-11-01T07:00:00-08:00"]),
-    # Window: today … today + 7 (2026-11-04).
-    ("window: last day 23:00 meeting → 21:59 kept", [meeting("m1", at(2026, 11, 4, 23))], [], NOW, P, "m1", ["2026-11-04T21:59:00-08:00"]),
-    ("window: last day 18:30 meeting kept", [meeting("m1", at(2026, 11, 4, 18, 30))], [], NOW, P, "m1", ["2026-11-04T17:30:00-08:00"]),
-    ("window: day-8 00:30 meeting → 23:30 day 7 in quiet hours → 21:59 day 7", [meeting("m1", at(2026, 11, 5, 0, 30))], [], NOW, P, "m1", ["2026-11-04T21:59:00-08:00"]),
-    ("window: day-8 09:00 meeting excluded", [meeting("m1", at(2026, 11, 5, 9))], [], NOW, P, "m1", []),
-    ("window: task due day 8 excluded", [], [task("t-1", date(2026, 11, 5))], NOW, P, "t-1", []),
-    ("window: birthday on day 8 → evening of day 7 kept", [all_day("b1", date(2026, 11, 5), birthday=True)], [], NOW, P, "b1", ["2026-11-04T20:00:00-08:00"]),
-    # Brief item.
-    ("brief: at brief time before it", [], [], at(2026, 10, 28, 7, 15), P, "2026-10-28", ["2026-10-28T08:00:00-07:00"]),
-    ("brief: now + 1 min at brief time", [], [], NOW, P, "2026-10-28", ["2026-10-28T08:01:00-07:00"]),
-    ("brief: later manual run, now + 1 min", [], [], at(2026, 10, 28, 13, 42) + timedelta(seconds=30), P, "2026-10-28", ["2026-10-28T13:43:00-07:00"]),
-    ("brief: manual run at 23:00 → end of quiet hours", [], [], at(2026, 10, 28, 23), P, "2026-10-28", ["2026-10-29T07:00:00-07:00"]),
-]
-
-
-@pytest.mark.parametrize("events,tasks,now,p,source_id,expected", [c[1:] for c in DEFAULT_CASES], ids=[c[0] for c in DEFAULT_CASES])
-def test_default_reminders(events, tasks, now, p, source_id, expected):
-    assert fires(default_reminders(p, events, tasks, now), source_id) == expected
-
-
-def test_at_least_25_default_cases():
-    assert len(DEFAULT_CASES) >= 25
-
-
-def test_defaults_are_deterministic_and_marked_default():
-    s, result, tasks, now = scenario_inputs("base")
-    a = default_reminders(s.preferences, result.events, tasks, now)
-    b = default_reminders(s.preferences, list(reversed(result.events)), list(reversed(tasks)), now)
-    assert a.reminders == b.reminders
-    assert {r.kind for r in a.reminders} == {ReminderKind.default}
-
-
-def test_base_fixture_defaults_exactly():
-    s, result, tasks, now = scenario_inputs("base")
-    got = [(r.fire_at.isoformat(), r.rule.value, r.source_id) for r in default_reminders(s.preferences, result.events, tasks, now).reminders]
-    assert got == [
-        ("2026-10-28T08:01:00-07:00", "brief", "2026-10-28"),
-        ("2026-10-28T09:00:00-07:00", "meeting_before", "evt002"),
-        ("2026-10-28T11:00:00-07:00", "meeting_before", "evt003"),
-        ("2026-10-28T14:30:00-07:00", "meeting_before", "evt004"),
-        ("2026-10-28T16:00:00-07:00", "task_before_deadline", "t-0101"),
-        ("2026-10-29T07:00:00-07:00", "task_before_deadline", "t-0111"),
-        ("2026-10-29T08:00:00-07:00", "meeting_before", "evt005"),
-        ("2026-10-29T08:00:00-07:00", "task_morning_of", "t-0105"),
-        ("2026-10-29T11:00:00-07:00", "meeting_before", "evt006"),
-        ("2026-10-29T11:00:00-07:00", "task_before_deadline", "t-0105"),
-        ("2026-10-29T12:00:00-07:00", "meeting_before", "evt007"),
-        ("2026-10-29T14:00:00-07:00", "meeting_before", "evt008"),
-        ("2026-10-29T21:59:00-07:00", "meeting_before", "evt011"),
-        ("2026-10-30T08:00:00-07:00", "task_morning_of", "t-0106"),
-        ("2026-10-30T17:00:00-07:00", "task_before_deadline", "t-0106"),
-        ("2026-10-30T20:00:00-07:00", "birthday_evening_before", "bdaycal01"),
-        ("2026-10-31T07:00:00-07:00", "meeting_before", "evt013"),
-        ("2026-10-31T18:00:00-07:00", "meeting_before", "evt014"),
-        ("2026-10-31T21:59:00-07:00", "meeting_before", "evt015"),
-        ("2026-11-01T08:00:00-08:00", "meeting_before", "evt016"),
-        ("2026-11-01T20:00:00-08:00", "birthday_evening_before", "bdaytype01"),
-        ("2026-11-02T08:00:00-08:00", "task_morning_of", "t-0107"),
-        ("2026-11-02T09:00:00-08:00", "meeting_before", "rec001_20261102T180000Z"),
-        ("2026-11-02T09:00:00-08:00", "task_before_deadline", "t-0107"),
-        ("2026-11-02T13:00:00-08:00", "meeting_before", "evt017"),
-        ("2026-11-02T20:00:00-08:00", "birthday_evening_before", "evt019"),
-        ("2026-11-03T07:00:00-08:00", "meeting_before", "evt018"),
-        ("2026-11-04T08:00:00-08:00", "task_morning_of", "t-0110"),
-        ("2026-11-04T17:30:00-08:00", "meeting_before", "evt020"),
-    ]
-
-
-def test_titles_are_literal_single_line_and_capped():
-    events = [
-        meeting("m1", at(2026, 10, 29, 14), title='Review "quotes" & do shell script "echo pwned" -- end tell {}'),
-        meeting("m2", at(2026, 10, 29, 15), title="Line one\nline two\tend"),
-        meeting("m3", at(2026, 10, 29, 16), title="x" * 500),
-    ]
-    titles = {r.source_id: r.title for r in default_reminders(P, events, [], NOW).reminders}
-    assert titles["m1"] == 'Review "quotes" & do shell script "echo pwned" -- end tell {} at 14:00'
-    assert titles["m2"] == "Line one line two end at 15:00"
-    assert len(titles["m3"]) == 200
-
-
-def test_skipped_defaults_are_counted():
-    plan = default_reminders(P, [meeting("m1", at(2026, 10, 28, 7))], [task("t-1", at(2026, 10, 29, 7, 30)), task("t-2", date(2026, 11, 9))], NOW)
-    assert plan.skipped_defaults == {Skip.past: 1, Skip.after_deadline: 1, Skip.beyond_window: 1}
-
-
 # --- Quiet hours rule (PRD §8) ----------------------------------------------------------------
 
 
@@ -245,79 +121,17 @@ def test_dst_gap_wall_time_moves_forward():
     assert spring.isoformat() == "2027-03-14T03:30:00-07:00"
 
 
-# --- Extras (FR-14.4, FR-18) ------------------------------------------------------------------
+# --- Reconcile and apply: §4.8 Layer A, on the daily plan (M17) -------------------------------------
+# Base fixture at 2026-10-28 08:00: the plan reminder, timed reminders for evt003, evt004 and t-0101,
+# and three birthday reminders (7 in all).
+
+P = prefs()
 
 
-def extra(source_id, fire_at, source_type="meeting", title="Extra", reason="Important") -> ExtraReminderProposal:
-    return ExtraReminderProposal(title=title, fire_at=fire_at, source_type=source_type, source_id=source_id, reason=reason)
-
-
-def test_extras_valid_and_each_drop_code():
-    s, result, tasks, now = scenario_inputs("base")
-    proposals = [
-        extra("evt007", at(2026, 10, 28, 18), title="Interview tomorrow: prep"),  # 0 kept
-        extra("evt007", at(2026, 10, 27, 18)),  # 1 past
-        extra("evt007", at(2026, 11, 5, 9)),  # 2 beyond window
-        extra("nope", at(2026, 10, 28, 18)),  # 3 unknown id
-        extra("t-0101", at(2026, 10, 28, 18), source_type="meeting"),  # 4 known id, wrong type
-        extra("evt007", at(2026, 10, 29, 13, 30)),  # 5 after the event started
-        extra("evt007", at(2026, 10, 29, 12)),  # 6 same as the default
-        extra("evt007", at(2026, 10, 28, 18)),  # 7 same as extra 0
-        extra("evt007", at(2026, 10, 28, 19)),  # 8 kept (second, cap is 2)
-        extra("evt007", at(2026, 10, 28, 20)),  # 9 over cap
-        extra("t-0105", at(2026, 10, 28, 23), source_type="task"),  # 10 kept, moved out of quiet hours to 07:00
-        extra("bdaycal01", at(2026, 10, 29, 18), source_type="birthday"),  # 11 kept
-        extra("evt011", at(2026, 10, 29, 22, 30)),  # 12 quiet → 21:59, which is the default: duplicate
-    ]
-    plan = build_plan(s.preferences, result.events, tasks, now, proposals)
-    assert [(r.source_id, r.fire_at.isoformat(), r.quiet.value) for r in plan.extras()] == [
-        ("evt007", "2026-10-28T18:00:00-07:00", "none"),
-        ("evt007", "2026-10-28T19:00:00-07:00", "none"),
-        ("t-0105", "2026-10-29T07:00:00-07:00", "to_end"),
-        ("bdaycal01", "2026-10-29T18:00:00-07:00", "none"),
-    ]
-    assert {r.kind for r in plan.extras()} == {ReminderKind.extra}
-    assert plan.dropped_extras == [
-        (1, Skip.past),
-        (2, Skip.beyond_window),
-        (3, Skip.unknown_source),
-        (4, Skip.unknown_source),
-        (5, Skip.after_source),
-        (6, Skip.duplicate_of_default),
-        (7, Skip.duplicate),
-        (9, Skip.over_cap),
-        (12, Skip.duplicate_of_default),
-    ]
-    assert len(plan.defaults()) == 29
-
-
-def test_extras_off_or_cap_zero():
-    s, result, tasks, now = scenario_inputs("base")
-    off = prefs(reminders__extra_reminders={"allowed": False, "max_per_item": 2})
-    zero = prefs(reminders__extra_reminders={"allowed": True, "max_per_item": 0})
-    proposal = [extra("evt007", at(2026, 10, 28, 18))]
-    assert build_plan(off, result.events, tasks, now, proposal).dropped_extras == [(0, Skip.not_allowed)]
-    assert build_plan(zero, result.events, tasks, now, proposal).dropped_extras == [(0, Skip.over_cap)]
-
-
-def test_extras_with_seconds_are_whole_minutes():
-    s, result, tasks, now = scenario_inputs("base")
-    plan = build_plan(s.preferences, result.events, tasks, now, [extra("evt007", at(2026, 10, 28, 18) + timedelta(seconds=42, microseconds=7))])
-    assert plan.extras()[0].fire_at.isoformat() == "2026-10-28T18:00:00-07:00"
-
-
-def test_extra_for_task_without_deadline_is_allowed():
-    s, result, tasks, now = scenario_inputs("base")
-    plan = build_plan(s.preferences, result.events, tasks, now, [extra("t-0113", at(2026, 10, 30, 10), source_type="task")])
-    assert [r.source_id for r in plan.extras()] == ["t-0113"]
-
-
-# --- Reconcile and apply: §4.8 Layer A -------------------------------------------------------
-
-
-def run_once(state: State, client: FakeReminders, events, tasks, now, p=P, extras=(), unavailable=frozenset()):
-    plan = build_plan(p, events, tasks, now, list(extras))
-    diff = reconcile(plan.reminders, state, now, unavailable)
+def run_once(state: State, client: FakeReminders, events, tasks, now, p=None, calendar_ok=True, tasks_ok=True, use_held=True):
+    p = p or P
+    plan = build_day_plan(p, events, tasks, now, calendar_ok=calendar_ok, tasks_ok=tasks_ok)
+    diff = reconcile(plan.reminders, state, now, held=held(calendar_ok=calendar_ok, tasks_ok=tasks_ok) if use_held else None)
     result = apply_diff(diff, client, state)
     return plan, diff, result
 
@@ -329,13 +143,16 @@ def base_run():
     return s, result, tasks, now, state, client, plan, first
 
 
-def test_first_run_creates_every_planned_reminder_with_marker():
+def calendar_keys(state: State) -> set[str]:
+    return {k for k, r in state.reminders.items() if r.source_type is SourceType.birthday or (r.source_type is SourceType.timed and r.item_type is ItemType.meeting)}
+
+
+def test_first_run_creates_every_planned_reminder_without_markers():
     s, result, tasks, now, state, client, plan, first = base_run()
-    assert first.created == len(plan.reminders) == 29 and first.error is None
+    assert first.created == len(plan.reminders) == 7 and first.error is None
     assert set(state.reminders) == {r.key for r in plan.reminders}
-    for item in client.items.values():
-        m = parse_marker(item.notes)
-        assert m and m.key in state.reminders and state.reminders[m.key].reminder_id == item.reminder_id
+    assert all(parse_marker(item.notes) is None for item in client.items.values())
+    assert {r.reminder_id for r in state.reminders.values()} == set(client.items)
 
 
 def test_second_run_on_same_snapshot_writes_nothing():
@@ -356,102 +173,77 @@ def test_state_survives_save_and_load_between_runs(tmp_path):
     assert diff.writes == 0
 
 
-def test_one_move_and_one_completion_give_one_update_and_one_delete():
+def test_one_move_and_one_completion_give_updates_and_one_delete():
     s, result, tasks, now, state, client, plan, _ = base_run()
     events = [meeting("evt004", at(2026, 10, 28, 16, 30), title="Dentist appointment") if e.id == "evt004" else e for e in result.events]
-    tasks = [t for t in tasks if t.id != "t-0110"]  # done → moved out of tasks.json
+    tasks = [t for t in tasks if t.id != "t-0101"]  # done → moved out of tasks.json
     client.calls.clear()
     _, diff, res = run_once(state, client, events, tasks, now)
-    assert (res.created, res.updated, res.deleted) == (0, 1, 1)
-    (update,) = [c for c in client.writes() if c[0] == "update"]
-    assert update[3].isoformat() == "2026-10-28T15:30:00-07:00" and update[2] == "Dentist appointment at 16:30"
-    assert parse_marker(update[4]).fire_at.isoformat() == "2026-10-28T15:30:00-07:00"
-    assert not any(k.startswith("task:t-0110:") for k in state.reminders)
-    assert "meeting:evt004:2026-10-28T15:30:00-07:00" in state.reminders
-    assert "meeting:evt004:2026-10-28T14:30:00-07:00" not in state.reminders
+    assert (res.created, res.updated, res.deleted) == (0, 2, 1)  # the dentist reminder moves, the plan's text changes
+    moved = [c for c in client.writes() if c[0] == "update" and c[2].startswith("Dentist")]
+    assert len(moved) == 1 and moved[0][3] == at(2026, 10, 28, 14, 30) and moved[0][2] == "Dentist appointment at 4:30 pm"
+    assert not any(k.startswith("timed:t-0101:") for k in state.reminders)
+    assert "timed:evt004:2026-10-28T14:30:00-07:00" in state.reminders and "timed:evt004:2026-10-28T13:30:00-07:00" not in state.reminders
 
 
-def test_moved_cancelled_fixture_later_the_same_morning():
-    s, result, tasks, now, state, client, plan, _ = base_run()
-    m, m_result, m_tasks, m_now = scenario_inputs("moved_cancelled")
-    client.calls.clear()
-    _, diff, res = run_once(state, client, m_result.events, m_tasks, m_now)
-    # dentist moved → update; lunch cancelled → delete; new brief item at 09:31 → create.
-    # The 08:01 brief item is past and ours → deleted. The 09:00 design-review reminder is past: untouched, dropped.
-    assert (res.created, res.updated, res.deleted, res.forgotten) == (1, 1, 2, 1)
-    assert [c[0] for c in client.writes()] == ["delete", "delete", "update", "create"]
-    assert diff.create[0].source_type is SourceType.brief and diff.create[0].fire_at.isoformat() == "2026-10-28T09:31:00-07:00"
-
-
-def test_changed_title_same_time_is_one_update():
+def test_changed_title_same_time_is_one_update_each():
     s, result, tasks, now, state, client, plan, _ = base_run()
     tasks = [t.model_copy(update={"title": "Submit expense report (fake, renamed)"}) if t.id == "t-0101" else t for t in tasks]
     client.calls.clear()
-    _, _, res = run_once(state, client, result.events, tasks, now)
-    assert (res.created, res.updated, res.deleted) == (0, 1, 0)
-
-
-def test_different_extras_second_time_are_replaced_not_stacked():
-    s, result, tasks, now = scenario_inputs("base")
-    state, client = State(), FakeReminders()
-    run_once(state, client, result.events, tasks, now, extras=[extra("evt007", at(2026, 10, 28, 18))])
-    client.calls.clear()
-    _, _, res = run_once(state, client, result.events, tasks, now, extras=[extra("evt007", at(2026, 10, 28, 19), title="Different wording")])
-    assert (res.created, res.updated, res.deleted) == (0, 1, 0)
-    extras = [r for r in state.reminders.values() if r.kind is ReminderKind.extra]
-    assert len(extras) == 1 and extras[0].fire_at.isoformat() == "2026-10-28T19:00:00-07:00"
-    _, _, res = run_once(state, client, result.events, tasks, now)  # no extras this time
-    assert (res.created, res.updated, res.deleted) == (0, 0, 1)
-    assert len(client.items) == 29
+    _, diff, res = run_once(state, client, result.events, tasks, now)
+    assert (res.created, res.updated, res.deleted) == (0, 2, 0)  # its timed reminder and the plan's notes
+    assert {k.split(":")[0] for k, _ in diff.update} == {"timed", "plan"}
 
 
 def test_calendar_outage_keeps_meeting_and_birthday_reminders():
     s, result, tasks, now, state, client, plan, _ = base_run()
-    kept_before = {k for k, r in state.reminders.items() if r.source_type in (SourceType.meeting, SourceType.birthday)}
+    kept_before = calendar_keys(state)
     client.calls.clear()
-    _, diff, res = run_once(state, client, [], tasks, now, unavailable=frozenset({SourceType.meeting, SourceType.birthday}))
-    assert res.deleted == 0 and res.updated == 0 and set(diff.kept) == kept_before
+    _, diff, res = run_once(state, client, [], tasks, now, calendar_ok=False)
+    assert res.deleted == 0 and set(diff.kept) == kept_before and len(kept_before) == 5
+    assert [k for k, _ in diff.update] == ["plan:2026-10-28"]  # only the plan's text changes
     assert kept_before <= set(state.reminders)
 
 
-def test_calendar_back_after_outage_writes_nothing():
+def test_calendar_back_after_outage_only_restores_the_plan_text():
     s, result, tasks, now, state, client, plan, _ = base_run()
-    run_once(state, client, [], tasks, now, unavailable=frozenset({SourceType.meeting, SourceType.birthday}))
+    run_once(state, client, [], tasks, now, calendar_ok=False)
     client.calls.clear()
     _, diff, _ = run_once(state, client, result.events, tasks, now)
-    assert diff.writes == 0
+    assert diff.create == [] and diff.delete == [] and [k for k, _ in diff.update] == ["plan:2026-10-28"]
 
 
-def test_without_unavailable_flag_missing_events_are_deleted():
-    """Guard for the test above: the outage flag is what keeps them."""
+def test_without_held_missing_events_are_deleted():
+    """Guard for the test above: `held` is what keeps them."""
     s, result, tasks, now, state, client, plan, _ = base_run()
-    _, _, res = run_once(state, client, [], tasks, now)
-    assert res.deleted == sum(r.source_type in (SourceType.meeting, SourceType.birthday) for r in plan.reminders)
+    expected = len(calendar_keys(state))
+    _, _, res = run_once(state, client, [], tasks, now, use_held=False)
+    assert res.deleted == expected == 5
 
 
-def test_past_reminders_are_never_changed():
+def test_past_reminders_are_never_changed_except_todays_plan():
     s, result, tasks, now, state, client, plan, _ = base_run()
-    later = at(2026, 10, 28, 12)  # 09:00 and 11:00 reminders have fired
+    later = at(2026, 10, 28, 12)  # the 08:01 plan and the 10:00 lunch reminder have fired
+    plan_id = state.reminders["plan:2026-10-28"].reminder_id
+    lunch_id = state.reminders["timed:evt003:2026-10-28T10:00:00-07:00"].reminder_id
     client.calls.clear()
-    events = [e for e in result.events if e.id != "evt002"]  # its reminder fired already
-    brief_id = next(r.reminder_id for r in state.reminders.values() if r.source_type is SourceType.brief)
+    events = [e for e in result.events if e.id != "evt003"]
     _, diff, res = run_once(state, client, events, tasks, later)
-    assert res.updated == 0
-    # the only write to a past reminder is deleting our own past brief item
-    assert [c for c in client.writes() if c[0] in ("update", "delete")] == [("delete", brief_id)]
-    assert res.deleted == 1 and res.forgotten == 2  # 09:00 and 11:00 meetings: left in Reminders
-    assert all(r.fire_at > later for r in state.reminders.values())
+    touched = [c for c in client.writes() if c[0] in ("update", "delete")]
+    assert [c[1] for c in touched] == [plan_id]  # today's plan is updated in place; nothing else past is written
+    assert lunch_id in client.items and res.forgotten == 1 and res.deleted == 0
+    assert all(r.fire_at > later or r.source_type is SourceType.plan for r in state.reminders.values())
 
 
 def test_reminder_removed_by_hand_is_recreated_on_update_and_ignored_on_delete():
     s, result, tasks, now, state, client, plan, _ = base_run()
-    dentist = state.reminders["meeting:evt004:2026-10-28T14:30:00-07:00"].reminder_id
-    lunch = state.reminders["meeting:evt003:2026-10-28T11:00:00-07:00"].reminder_id
+    dentist = state.reminders["timed:evt004:2026-10-28T13:30:00-07:00"].reminder_id
+    lunch = state.reminders["timed:evt003:2026-10-28T10:00:00-07:00"].reminder_id
     del client.items[dentist], client.items[lunch]
     events = [meeting("evt004", at(2026, 10, 28, 16, 30), title="Dentist appointment") if e.id == "evt004" else e for e in result.events if e.id != "evt003"]
     _, _, res = run_once(state, client, events, tasks, now)
-    assert res.error is None and res.missing == 2 and (res.created, res.updated, res.deleted) == (0, 1, 1)
-    assert state.reminders["meeting:evt004:2026-10-28T15:30:00-07:00"].reminder_id in client.items
+    assert res.error is None and res.missing == 2 and (res.created, res.updated, res.deleted) == (0, 2, 1)
+    assert state.reminders["timed:evt004:2026-10-28T14:30:00-07:00"].reminder_id in client.items
 
 
 def test_failed_write_stops_and_state_matches_the_list():
@@ -471,7 +263,7 @@ def test_failed_write_stops_and_state_matches_the_list():
     assert {r.reminder_id for r in state.reminders.values()} == set(client.items)
     client.create = real_create
     _, _, res = run_once(state, client, result.events, tasks, now)  # next run finishes the job
-    assert res.created == 26 and len(client.items) == 29
+    assert res.created == 4 and len(client.items) == 7
 
 
 def test_blocked_list_writes_nothing_and_state_is_unchanged():
@@ -488,14 +280,14 @@ def test_apply_logs_ids_and_keys_only(tmp_path):
     s, result, tasks, now = scenario_inputs("base")
     config.ensure_data_dir(tmp_path)
     state, client = State(), FakeReminders()
-    plan = build_plan(s.preferences, result.events, tasks, now)
+    plan = build_day_plan(s.preferences, result.events, tasks, now, calendar_ok=True, tasks_ok=True)
     with RunLog(tmp_path, "run", TZ) as log:
         apply_diff(reconcile(plan.reminders, state, now), client, state, log)
     lines = [json.loads(line) for f in (tmp_path / "logs").iterdir() for line in f.read_text().splitlines()]
     created = [line for line in lines if line["event"] == "reminder_created"]
-    assert len(created) == 29 and all("redacted" not in line for line in created)
+    assert len(created) == 7 and all("key" in line and "reminder_id" in line for line in created)
     text = "\n".join(f.read_text() for f in (tmp_path / "logs").iterdir())
-    assert "Dentist" not in text and "pwned" not in text and "Morning brief" not in text
+    assert not [r.title for r in plan.reminders if r.title in text] and "Dentist" not in text and "Today's Plan" not in text
 
 
 def test_planned_keys_and_ids_match_the_log_formats():
@@ -587,9 +379,14 @@ def test_valid_state_loads(tmp_path):
 # --- Marker (ARCHITECTURE §5) -------------------------------------------------
 
 
-def test_marker_round_trip_for_every_planned_reminder():
-    s, result, tasks, now, state, client, plan, _ = base_run()
-    for r in plan.reminders:
+def test_marker_round_trip():
+    """Markers are no longer written (FR-43), but `doctor` still reads them to count old items (FR-44)."""
+    for kind, source_type, source_id, when in [
+        (ReminderKind.default, SourceType.meeting, "evt001", at(2026, 10, 28, 9)),
+        (ReminderKind.extra, SourceType.task, "t-0101", at(2026, 10, 28, 16)),
+        (ReminderKind.default, SourceType.brief, "2026-10-28", at(2026, 10, 28, 8, 1)),
+    ]:
+        r = PlannedReminder("x", when, source_type, source_id, kind, Rule.plan)  # body None: the Phase 1 marker
         m = parse_marker(r.notes)
         assert (m.kind, m.source_type, m.source_id, m.fire_at, m.key) == (r.kind, r.source_type, r.source_id, r.fire_at, r.key)
 
@@ -645,9 +442,9 @@ def test_cli_rebuild_declined_writes_nothing(cli_env):
     (data_dir / STATE_FILE).write_text("not json")
     out = rebuild("n\n")
     assert out.exit_code == 0 and "Not restored." in out.output
-    assert "Tracked reminders still in" in out.output and "meeting  16" in out.output and "task     9" in out.output
+    assert "Tracked reminders still in" in out.output and "timed    3" in out.output and "birthday 3" in out.output and "plan     1" in out.output
     assert (data_dir / STATE_FILE).read_text() == "not json"
-    assert len(client.writes()) == 29  # only the setup run's creates; rebuild never writes to Reminders
+    assert len(client.writes()) == 7  # only the setup run's creates; rebuild never writes to Reminders
 
 
 def test_cli_rebuild_default_answer_is_no(cli_env):
@@ -664,12 +461,12 @@ def test_cli_rebuild_restores_the_newest_valid_backup(cli_env):
     (data_dir / "backups" / "state-29990101T000000000000Z-00.json").write_text("{}")  # newer, not valid
     out = rebuild("y\n")
     assert out.exit_code == 0, out.output
-    assert "Skipped 1 newer backup(s)" in out.output and f"Restored state.json from backups/{newest.name} with 29 reminder(s)" in out.output
+    assert "Skipped 1 newer backup(s)" in out.output and f"Restored state.json from backups/{newest.name} with 7 reminder(s)" in out.output
     assert load_state(data_dir).reminders == state.reminders
     assert oct((data_dir / STATE_FILE).stat().st_mode & 0o777) == "0o600"
     assert any(p.read_text() == "not json" for p in backups(data_dir))  # the bad file was kept too
     log = "\n".join(f.read_text() for f in (data_dir / "logs").iterdir())
-    assert '"event": "state_restored"' in log and '"count": 29' in log
+    assert '"event": "state_restored"' in log and '"count": 7' in log
 
 
 def test_cli_rebuild_leaves_out_reminders_no_longer_in_the_list(cli_env):
@@ -682,7 +479,7 @@ def test_cli_rebuild_leaves_out_reminders_no_longer_in_the_list(cli_env):
     assert out.exit_code == 0, out.output
     assert "Left out 3 tracked reminder(s)" in out.output
     restored = load_state(data_dir)
-    assert len(restored.reminders) == 26 and not {r.reminder_id for r in gone} & {r.reminder_id for r in restored.reminders.values()}
+    assert len(restored.reminders) == 4 and not {r.reminder_id for r in gone} & {r.reminder_id for r in restored.reminders.values()}
 
 
 def test_cli_rebuild_keeps_the_inbox_lines(cli_env):
@@ -715,7 +512,7 @@ def test_cli_rebuild_fresh_asks_and_writes_empty_state(cli_env):
     out = rebuild("y\n", "--fresh")
     assert out.exit_code == 0, out.output
     assert "Started an empty state.json" in out.output
-    assert load_state(data_dir) == State() and len(client.writes()) == 29
+    assert load_state(data_dir) == State() and len(client.writes()) == 7
 
 
 def test_cli_rebuild_blocked_list(cli_env, monkeypatch):
@@ -755,14 +552,12 @@ def test_cli_rebuild_when_osascript_fails_changes_nothing(cli_env, monkeypatch):
     assert not (data_dir / STATE_FILE).exists()
 
 
-# --- Past brief items are cleaned up (only ours, only tracked) ---------------------------------------------
+# --- Yesterday's plan reminder is cleaned up (only ours, only tracked) -----------------------------------
 
 
-def test_past_brief_item_is_deleted_but_nothing_else_is_touched():
-    from assistant.integrations.reminders import ReminderItem
-
+def test_yesterdays_plan_is_deleted_but_nothing_else_is_touched():
     s, result, tasks, now, state, client, plan, _ = base_run()
-    mine = ReminderItem(reminder_id="x-apple-reminder://00000000-0000-4000-8000-000000000001", title="Morning brief ready (by hand)", notes="")
+    mine = ReminderItem(reminder_id="x-apple-reminder://00000000-0000-4000-8000-000000000001", title="Today's Plan (by hand)", notes="")
     marked_untracked = ReminderItem(
         reminder_id="x-apple-reminder://00000000-0000-4000-8000-000000000002",
         title="Morning brief ready",
@@ -770,72 +565,72 @@ def test_past_brief_item_is_deleted_but_nothing_else_is_touched():
     )
     client.items[mine.reminder_id] = mine
     client.items[marked_untracked.reminder_id] = marked_untracked
-    brief_key, brief = next((k, r) for k, r in state.reminders.items() if r.source_type is SourceType.brief)
-    past_meetings = {r.reminder_id for r in state.reminders.values() if r.source_type is not SourceType.brief and r.fire_at <= at(2026, 10, 29, 9)}
-    client.calls.clear()
+    old = state.reminders["plan:2026-10-28"]
     tomorrow = at(2026, 10, 29, 9)
+    past_timed = {r.reminder_id for r in state.reminders.values() if r.source_type is SourceType.timed and r.fire_at <= tomorrow}
+    client.calls.clear()
     _, diff, res = run_once(state, client, result.events, tasks, tomorrow)
-    assert brief_key in diff.delete and brief_key not in diff.forget
-    assert ("delete", brief.reminder_id) in client.writes() and brief.reminder_id not in client.items
-    assert brief_key not in state.reminders
-    # a hand-made item and a marked item not in state.json are never touched, nor are past meeting reminders
+    assert "plan:2026-10-28" in diff.delete and "plan:2026-10-28" not in diff.forget
+    assert ("delete", old.reminder_id) in client.writes() and old.reminder_id not in client.items
+    assert "plan:2026-10-28" not in state.reminders and "plan:2026-10-29" in state.reminders
+    # a hand-made item and a marked item not in state.json are never touched, nor are past timed reminders
     assert mine.reminder_id in client.items and marked_untracked.reminder_id in client.items
     deleted = {c[1] for c in client.writes() if c[0] == "delete"}
-    assert not deleted & past_meetings and past_meetings <= set(client.items)
+    assert past_timed and not deleted & past_timed and past_timed <= set(client.items)
 
 
-def test_past_brief_item_already_gone_is_dropped_quietly():
+def test_yesterdays_plan_already_gone_is_dropped_quietly():
     s, result, tasks, now, state, client, plan, _ = base_run()
-    brief_key, brief = next((k, r) for k, r in state.reminders.items() if r.source_type is SourceType.brief)
-    del client.items[brief.reminder_id]  # I deleted or the list lost it
+    old = state.reminders["plan:2026-10-28"]
+    del client.items[old.reminder_id]  # I deleted or the list lost it
     _, _, res = run_once(state, client, result.events, tasks, at(2026, 10, 29, 9))
-    assert res.error is None and res.missing >= 1 and brief_key not in state.reminders
+    assert res.error is None and res.missing >= 1 and "plan:2026-10-28" not in state.reminders
 
 
-def test_future_brief_item_is_not_deleted_early():
+def test_future_plan_reminder_is_not_deleted_early():
     s, result, tasks, now, state, client, plan, _ = base_run()
-    brief = next(r for r in state.reminders.values() if r.source_type is SourceType.brief)
+    rec = state.reminders["plan:2026-10-28"]
     client.calls.clear()
-    run_once(state, client, result.events, tasks, brief.fire_at - timedelta(minutes=1))
-    assert ("delete", brief.reminder_id) not in client.writes()
+    run_once(state, client, result.events, tasks, rec.fire_at - timedelta(minutes=1))
+    assert ("delete", rec.reminder_id) not in client.writes()
 
 
-# --- brief_not_past (M15) -------------------------------------------------------------------------------------
+# --- brief_not_past (M15): the daily plan reminder -------------------------------------------------------------
 
 
-def test_brief_not_past_moves_only_late_brief_items():
+def test_brief_not_past_moves_only_late_plan_reminders():
     from assistant.planner import brief_not_past
 
     s, result, tasks, now, state, client, plan, _ = base_run()
-    brief = next(p for p in plan.reminders if p.source_type is SourceType.brief)
-    meeting = next(p for p in plan.reminders if p.source_type is SourceType.meeting)
-    assert brief_not_past(brief, brief.fire_at - timedelta(minutes=5), P) is brief
-    assert brief_not_past(brief, brief.fire_at - timedelta(minutes=1), P) is brief  # exactly 1 minute ahead is fine
-    late = brief.fire_at + timedelta(minutes=41, seconds=30)
-    moved = brief_not_past(brief, late, P)
+    daily = next(p for p in plan.reminders if p.source_type is SourceType.plan)
+    timed = next(p for p in plan.reminders if p.source_type is SourceType.timed)
+    assert brief_not_past(daily, daily.fire_at - timedelta(minutes=5), P) is daily
+    assert brief_not_past(daily, daily.fire_at - timedelta(minutes=1), P) is daily  # exactly 1 minute ahead is fine
+    late = daily.fire_at + timedelta(minutes=41, seconds=30)
+    moved = brief_not_past(daily, late, P)
     assert moved.fire_at - late >= timedelta(minutes=1) and moved.fire_at - late < timedelta(minutes=2)
-    assert moved.key != brief.key and moved.title == brief.title and moved.notes.endswith(f"{moved.key}]")
-    assert brief_not_past(meeting, meeting.fire_at + timedelta(hours=1), P) is meeting  # others never move
+    assert moved.key == daily.key and moved.title == daily.title and moved.notes == daily.notes  # plan:<date> keeps its key
+    assert brief_not_past(timed, timed.fire_at + timedelta(hours=1), P) is timed  # others never move
 
 
 def test_brief_not_past_respects_quiet_hours():
     from assistant.planner import brief_not_past
 
     s, result, tasks, now, state, client, plan, _ = base_run()
-    brief = next(p for p in plan.reminders if p.source_type is SourceType.brief)
+    daily = next(p for p in plan.reminders if p.source_type is SourceType.plan)
     late_night = at(2026, 10, 28, 21, 59) + timedelta(seconds=30)  # quiet hours start at 22:00 in the example preferences
-    moved = brief_not_past(brief, late_night, P)
+    moved = brief_not_past(daily, late_night, P)
     assert moved.fire_at == at(2026, 10, 29, 7)  # to the end of quiet hours, never inside them
 
 
-def test_apply_diff_uses_the_clock_for_brief_items():
+def test_apply_diff_uses_the_clock_for_the_plan_reminder():
     s, result, tasks, now = scenario_inputs("base")
     state, client = State(), FakeReminders()
-    plan = build_plan(P, result.events, tasks, now, [])
+    plan = build_day_plan(P, result.events, tasks, now, calendar_ok=True, tasks_ok=True)
     diff = reconcile(plan.reminders, state, now)
     written_at = now + timedelta(minutes=30)
     apply_diff(diff, client, state, prefs=P, clock=lambda: written_at)
-    briefs = [r for r in state.reminders.values() if r.source_type is SourceType.brief]
-    assert len(briefs) == 1 and briefs[0].fire_at >= written_at + timedelta(minutes=1)
-    others = {k for k, r in state.reminders.items() if r.source_type is not SourceType.brief}
-    assert others == {p.key for p in plan.reminders if p.source_type is not SourceType.brief}  # untouched
+    daily = [r for r in state.reminders.values() if r.source_type is SourceType.plan]
+    assert len(daily) == 1 and daily[0].fire_at >= written_at + timedelta(minutes=1)
+    others = {k for k, r in state.reminders.items() if r.source_type is not SourceType.plan}
+    assert others == {p.key for p in plan.reminders if p.source_type is not SourceType.plan}  # untouched

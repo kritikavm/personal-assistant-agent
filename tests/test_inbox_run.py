@@ -458,7 +458,7 @@ def test_ai_failure_imports_and_completes_nothing(tmp_path):
     assert w.files() == before
 
 
-def test_the_m17_session_uses_only_its_own_tools(tmp_path):
+def test_the_run_session_uses_only_its_own_tools(tmp_path):
     w = World(tmp_path)
     w.run()
     names = set(w.claude.options.mcp_servers["pa"]["tools"])
@@ -466,12 +466,18 @@ def test_the_m17_session_uses_only_its_own_tools(tmp_path):
     assert "get_inbox" in w.claude.options.system_prompt or "inbox" in w.claude.options.system_prompt
 
 
-def test_phase1_run_is_unchanged_without_a_notes_client(tmp_path):
-    from tests.test_daily_run import PLAN, World as Phase1World
+def test_phase1_is_gone():
+    """M17 step 6: one daily run. The Notes client is required, and the Phase 1 pieces no longer exist."""
+    import inspect
 
-    w = Phase1World(tmp_path)
-    r = w.run(Claude(PLAN))
-    assert r.brief.notes is None and all(c[4].startswith("[pa:") for c in w.rem.writes() if c[0] == "create")
+    from assistant import planner
+    from assistant.agent import prompts
+
+    assert inspect.signature(D.daily_run).parameters["notes"].default is inspect.Parameter.empty
+    assert not hasattr(planner, "default_reminders") and not hasattr(planner, "build_plan") and not hasattr(planner, "validate_extras")
+    assert not hasattr(prompts, "DAILY_M17") and "extra reminder" not in prompts.DAILY.lower()
+    assert "get_default_reminders" not in {n for names in T.FLOW_TOOLS.values() for n in names}
+    assert set(T.FLOW_TOOLS) == {"run", "add", "ask"}
 
 
 def test_plan_day_full_path(tmp_path):
@@ -487,10 +493,10 @@ def test_plan_day_full_path(tmp_path):
     assert w.rem.writes() == [] and second.inbox == []  # repeat: nothing duplicated or re-imported
 
 
-def test_note_text_reaches_claude_only_in_the_m17_run():
-    # S-23: get_inbox is only in the M17 daily run, never in add or ask (or Phase 1's run).
-    assert [flow for flow, names in T.FLOW_TOOLS.items() if "get_inbox" in names] == ["run_m17"]
-    for flow in ("run", "add", "ask"):
+def test_note_text_reaches_claude_only_in_the_daily_run():
+    # S-23: get_inbox is only in the daily run, never in add or ask.
+    assert [flow for flow, names in T.FLOW_TOOLS.items() if "get_inbox" in names] == ["run"]
+    for flow in ("add", "ask"):
         assert T.qualified("get_inbox") not in T.allowlist(flow)
 
 

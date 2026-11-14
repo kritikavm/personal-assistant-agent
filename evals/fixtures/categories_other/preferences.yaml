@@ -10,17 +10,8 @@ calendars:
   - primary
   - birthdays                      # used only if it exists; skipped otherwise
 reminders:
-  meetings:
-    before: 60m                    # 1 hour before start
-  tasks_with_deadline:
-    morning_of_due_day: "08:00"
-    before_deadline: 60m
   birthdays:
     evening_before: "20:00"
-  extra_reminders:
-    allowed: true                  # agent may add extras for important items
-    max_per_item: 2
-    examples: ["interviews get a reminder the day before"]
 categories: [shopping, job, plants, other]
 default_priority: medium
 quiet_hours:                       # no reminders fire in this window

@@ -1,4 +1,8 @@
-"""M10 Layer A: the daily run on fakes with a scripted Claude (safety test 8, EVALS §4.4 structure, §4.6, §4.8)."""
+"""M10 Layer A: the daily run on fakes with a scripted Claude (safety test 8, EVALS §4.4 structure, §4.6, §4.8).
+
+Since the M17 switch-over (2026-11-13) this is the one daily run: the inbox, the brief and the daily plan.
+Here the Notes inbox is empty (the scenario's default note); `test_inbox_run.py` covers the inbox itself.
+"""
 
 import asyncio
 import functools
@@ -23,14 +27,7 @@ from tests.fakes.reminders import FakeReminders
 from tests.fakes.scenario import load
 from tests.fakes.session import Claude, recording_server  # noqa: F401 - autouse fixture
 
-EXTRA = {
-    "title": "Tomorrow 13:00: interview, review your notes",
-    "fire_at": "2026-10-28T18:00",
-    "source_type": "meeting",
-    "source_id": "evt007",
-    "reason": "Interview tomorrow; the default reminder is only an hour before.",
-}
-PLAN = {"brief": {"summary": "Four meetings, then the dentist at 15:30.", "focus": ["Submit the expense report before 17:00"]}, "extra_reminders": [EXTRA]}
+PLAN = {"brief": {"summary": "Four meetings, then the dentist at 15:30.", "focus": ["Submit the expense report before 17:00"]}, "inbox": []}
 
 
 class World:
@@ -44,6 +41,7 @@ class World:
         self.data = self.sc.write_data_dir(tmp_path / "data")
         self.rem = FakeReminders(access, items)
         self.note = FakeNotifier()
+        self.notes = self.sc.notes_client()  # an empty "Agent Inbox" note
 
     def calendar(self, now: datetime):
         client = self.sc.calendar_client()
@@ -65,6 +63,7 @@ class World:
                 log=log,
                 session=claude or Claude(PLAN),
                 clock=clock or (lambda: now),  # fixtures are dated; never the real clock
+                notes=self.notes,
             )
         )
 
@@ -134,8 +133,8 @@ def test_normal_run_writes_reminders_state_brief_and_notification(tmp_path):
     assert r.status is RunStatus.ok and r.blocked is None
     created = [c for c in w.rem.writes() if c[0] == "create"]
     assert len(created) == len(r.plan.reminders) == r.applied.created > 0
-    extra = [c for c in created if c[4].startswith("[pa:extra:meeting:evt007:")]
-    assert len(extra) == 1 and "Interview tomorrow" not in extra[0][4]  # the reason never reaches Reminders
+    assert [c[2] for c in created if c[2].startswith("Today's Plan")] == [r.plan.reminders[0].title]
+    assert all("[pa:" not in c[4] for c in created)  # clean notes, no markers (FR-43)
     state = load_state(w.data)
     assert len(state.reminders) == len(created) and state.last_runs["manual"].status is RunStatus.ok
     brief = w.data / "briefs" / "2026-10-28.md"
@@ -151,18 +150,7 @@ def test_second_run_on_the_same_snapshot_writes_nothing(tmp_path):
     before = len(w.rem.writes())
     r = w.run()
     assert len(w.rem.writes()) == before and r.diff.writes == 0
-    markers = [i.notes for i in w.rem.items.values()]
-    assert len(markers) == len(set(markers))
-
-
-def test_different_extras_on_the_next_run_replace_not_stack(tmp_path):
-    w = World(tmp_path)
-    w.run()
-    moved = {**PLAN, "extra_reminders": [{**EXTRA, "fire_at": "2026-10-28T19:30"}]}
-    r = w.run(Claude(moved))
-    assert r.diff.create == [] and len(r.diff.update) == 1  # paired into one update (FR-15)
-    extras = [i for i in w.rem.items.values() if i.notes.startswith("[pa:extra:")]
-    assert len(extras) == 1 and extras[0].fire_at.hour == 19
+    assert {rec.reminder_id for rec in load_state(w.data).reminders.values()} == set(w.rem.items)
 
 
 def test_logs_hold_no_titles_or_brief_text(tmp_path):
@@ -170,7 +158,7 @@ def test_logs_hold_no_titles_or_brief_text(tmp_path):
     with RunLog(w.data, "run.manual", w.sc.preferences.tz) as log:
         w.run(log=log)
     text = "".join(p.read_text() for p in (w.data / "logs").iterdir())
-    for secret in ("Weekly team sync", "Interview", "expense", "Four meetings", "dentist"):
+    for secret in ("Weekly team sync", "Today's Plan", "expense", "Four meetings", "dentist", "Dentist"):
         assert secret not in text
     events = [json.loads(line)["event"] for line in text.splitlines()]
     for name in ("calendar_loaded", "tasks_loaded", "reminders_preflight", "plan_proposed", "reminders_applied", "brief_written", "notification_sent"):
@@ -216,10 +204,9 @@ def test_dry_run_writes_nothing_but_its_log_lines(tmp_path):
     old_log.write_text("{}\n")
     old_brief.write_text("old\n")
     before, writes, sent = w.files(), len(w.rem.writes()), len(w.note.sent)
-    moved = {**PLAN, "extra_reminders": [{**EXTRA, "fire_at": "2026-10-28T19:30"}]}
     with RunLog(w.data, "run.manual", w.sc.preferences.tz, dry_run=True) as log:
-        r = w.run(Claude(moved), dry_run=True, log=log, now=w.sc.now + timedelta(minutes=30))
-    assert r.diff.writes > 0  # there was something to write
+        r = w.run(Claude(PLAN), dry_run=True, log=log, now=w.sc.now + timedelta(hours=4))
+    assert r.diff.writes > 0  # there was something to write (the plan moves, a fired timed reminder drops out)
     assert w.files() == before and len(w.rem.writes()) == writes and len(w.note.sent) == sent
     assert old_log.exists() and old_brief.exists()  # no pruning either
     lines = [json.loads(line) for p in (w.data / "logs").glob("*.jsonl") if p != old_log for line in p.read_text().splitlines()]
@@ -265,14 +252,14 @@ def test_ai_failure_writes_nothing(tmp_path, fail):
 def test_malformed_output_one_retry_then_fails_with_field_paths_only(tmp_path):
     w = World(tmp_path)
     bad1 = {**PLAN, "brief": {"summary": ""}}
-    bad2 = {**PLAN, "extra_reminders": [{**EXTRA, "source_id": "CANARY-x9"}]}
+    bad2 = {**PLAN, "extra_reminders": [{"title": "CANARY-x9"}]}  # Phase 1's field: not allowed any more
     with RunLog(w.data, "run.manual", w.sc.preferences.tz) as log, pytest.raises(AgentFailure) as e:
         w.run(Claude(bad1, bad2, PLAN), log=log)
     assert e.value.kind is FailureKind.malformed_output
     _nothing_written(w)
     lines = [json.loads(line) for p in (w.data / "logs").iterdir() for line in p.read_text().splitlines()]
     invalid = [line for line in lines if line["event"] == "proposal_invalid"]
-    assert [i["field_paths"] for i in invalid] == [["brief.summary"], ["extra_reminders[0].source_id"]]
+    assert [i["field_paths"] for i in invalid] == [["brief.summary"], ["extra_reminders"]]
     assert "CANARY-x9" not in json.dumps(lines)
 
 
@@ -292,29 +279,24 @@ def test_no_submission_fails(tmp_path):
 
 def test_calendar_outage_keeps_meeting_and_birthday_reminders(tmp_path):
     w = World(tmp_path)
-    w.run(now=datetime.fromisoformat("2026-10-27T08:00:00-07:00"))  # the day before: plenty of future reminders
+    w.run(now=datetime.fromisoformat("2026-10-28T07:00:00-07:00"))  # an hour earlier: timed meeting and birthday reminders ahead
     earlier = load_state(w.data).reminders
-    future = {k for k, rec in earlier.items() if rec.source_type.value in ("meeting", "birthday") and rec.fire_at > w.sc.now}
+    future = {k for k, rec in earlier.items() if rec.item_type is not None and rec.item_type.value in ("meeting", "birthday") and rec.fire_at > w.sc.now}
+    assert any(k.startswith("timed:") for k in future) and any(k.startswith("birthday:") for k in future)
     w.sc.calendar_available = False
-    r = w.run(Claude({**PLAN, "extra_reminders": []}))
+    r = w.run(Claude(PLAN))
     assert r.status is RunStatus.partial
     assert future and future <= set(r.diff.kept)
-    assert not [k for k in r.diff.delete if k.startswith(("meeting:", "birthday:"))]
+    assert not set(r.diff.delete) & future
     assert future <= set(load_state(w.data).reminders)
     assert r.brief.schedule == [] and r.brief.data_gaps[0].startswith("Calendar data is missing")
     assert "Unknown: calendar data is missing." in r.markdown
     assert w.note.sent[-1][1].startswith("Morning brief ready: calendar unavailable, 2 tasks due")
 
 
-def test_outage_rejects_extras_for_events_it_never_showed(tmp_path):
-    w = World(tmp_path, "calendar_outage")
-    with pytest.raises(AgentFailure):
-        w.run(Claude(PLAN, PLAN))  # evt007 was never returned: rejected twice
-
-
 def test_not_connected_calendar_is_a_gap_with_the_fix(tmp_path):
     w = World(tmp_path)
-    r = w.run(Claude({**PLAN, "extra_reminders": []}), calendar=False)
+    r = w.run(Claude(PLAN), calendar=False)
     assert r.status is RunStatus.partial and "assistant auth google" in r.brief.data_gaps[0]
 
 
@@ -361,7 +343,7 @@ def test_invalid_state_blocks_writes_copies_it_and_suggests_rebuild(tmp_path):
 
 
 def test_missing_state_with_marked_items_blocks_and_with_empty_list_starts_fresh(tmp_path):
-    item = ReminderItem(reminder_id="x-apple-reminder://AAAAAAAA-0000-0000-0000-000000000001", title="Old", notes=marker("default", "task:t-0101:2026-10-28T16:00:00-07:00"))
+    item = ReminderItem(reminder_id="x-apple-reminder://AAAAAAAA-0000-0000-0000-000000000001", title="Old", notes=marker("default", "task:t-0101:2026-10-28T16:00:00-07:00"))  # fmt: skip
     w = World(tmp_path / "a", items=[item])
     r = w.run()
     assert r.blocked == "state_missing" and w.rem.writes() == [] and "assistant state rebuild" in r.markdown
@@ -371,11 +353,11 @@ def test_missing_state_with_marked_items_blocks_and_with_empty_list_starts_fresh
 
 def test_unreadable_tasks_keep_task_reminders(tmp_path):
     w = World(tmp_path)
-    w.run(now=datetime.fromisoformat("2026-10-27T08:00:00-07:00"))
+    w.run(now=datetime.fromisoformat("2026-10-28T07:00:00-07:00"))  # plans the 15:00 reminder for t-0101 (due 17:00)
     (w.data / "tasks.json").write_text("[{broken")
-    r = w.run(Claude({**PLAN, "extra_reminders": []}))
-    assert r.status is RunStatus.partial and not [k for k in r.diff.delete if k.startswith("task:")]
-    assert any(k.startswith("task:") for k in r.diff.kept)
+    r = w.run(Claude(PLAN))
+    assert r.status is RunStatus.partial and not [k for k in r.diff.delete if k.startswith("timed:t-")]
+    assert "timed:t-0101:2026-10-28T15:00:00-07:00" in r.diff.kept
     assert "Tasks couldn't be read" in r.markdown and "Unknown: tasks couldn't be read." in r.markdown
 
 
@@ -405,31 +387,24 @@ def test_scheduled_runs_again_after_a_failed_attempt(tmp_path):
 # --- submit_daily_plan ---------------------------------------------------------------------------------------
 
 
-def _submit(w: World, args: dict, shown=True):
+def _submit(w: World, args: dict):
     snap = w.snap()
-    seen = T.Observed()
-    if shown:
-        T.calendar_events(snap, seen, "2026-10-28", "2026-11-04")
-        T.tasks(snap, seen, allow_completed=False)
+    snap.inbox = D.InboxView(available=True)  # an empty inbox: nothing to sort
     box = T.ProposalBox()
-    return T.submit_daily_plan(snap, seen, box, args), box
+    return T.submit_daily_plan(snap, box, args), box
 
 
-def test_local_fire_at_is_read_in_the_users_time_zone(tmp_path):
+def test_brief_only_plan_is_accepted(tmp_path):
     out, box = _submit(World(tmp_path), PLAN)
-    assert out == {"accepted": True}
-    assert box.accepted.extra_reminders[0].fire_at == datetime.fromisoformat("2026-10-28T18:00:00-07:00")
+    assert out == {"accepted": True} and box.accepted.brief.summary.startswith("Four meetings") and box.accepted.inbox == []
 
 
 @pytest.mark.parametrize(
     "args,path",
     [
-        ({**PLAN, "extra_reminders": [{**EXTRA, "source_type": "task"}]}, "extra_reminders[0].source_id"),  # an event ID as a task
-        ({**PLAN, "extra_reminders": [{**EXTRA, "reason": ""}]}, "extra_reminders[0].reason"),
-        ({**PLAN, "extra_reminders": [{**EXTRA, "fire_at": "tomorrow"}]}, "extra_reminders[0].fire_at"),
+        ({**PLAN, "extra_reminders": []}, "extra_reminders"),  # Phase 1's extras are gone (M17)
         ({**PLAN, "brief": {**PLAN["brief"], "schedule": ["evt001"]}}, "brief.schedule"),  # code fills the lists
         ({**PLAN, "brief": {**PLAN["brief"], "focus": ["x"] * 6}}, "brief.focus"),
-        ({"extra_reminders": []}, "brief"),
     ],
 )
 def test_invalid_plans_are_rejected_by_field(tmp_path, args, path):
@@ -437,9 +412,9 @@ def test_invalid_plans_are_rejected_by_field(tmp_path, args, path):
     assert out["accepted"] is False and box.error_paths == [[path]]
 
 
-def test_unshown_ids_are_rejected(tmp_path):
-    out, _ = _submit(World(tmp_path), PLAN, shown=False)
-    assert out["accepted"] is False and "extra_reminders[0].source_id" in out["errors"][0]
+def test_missing_brief_is_rejected(tmp_path):
+    out, box = _submit(World(tmp_path), {"inbox": []})
+    assert out["accepted"] is False and box.error_paths and all(p.startswith("brief") for p in box.error_paths[0])
 
 
 def test_completed_tasks_are_never_offered_to_the_run(tmp_path):
@@ -475,7 +450,7 @@ def _use(monkeypatch, claude):
 
 
 def test_cli_run_now_prints_the_brief(cli_world, monkeypatch):
-    _use(monkeypatch, Claude({**PLAN, "extra_reminders": []}))
+    _use(monkeypatch, Claude(PLAN))
     out = CliRunner().invoke(cli.app, ["run", "now"])
     assert out.exit_code == 0, out.output
     assert "# Morning brief: Wednesday 2026-10-28" in out.output and "Saved briefs/2026-10-28.md." in out.output
@@ -483,11 +458,11 @@ def test_cli_run_now_prints_the_brief(cli_world, monkeypatch):
 
 
 def test_cli_dry_run_shows_the_changes_and_writes_nothing(cli_world, monkeypatch):
-    _use(monkeypatch, Claude({**PLAN, "extra_reminders": []}))
+    _use(monkeypatch, Claude(PLAN))
     before = {k: v for k, v in cli_world.files().items() if k != ".run.lock"}
     out = CliRunner().invoke(cli.app, ["run", "now", "--dry-run"])
     assert out.exit_code == 0, out.output
-    assert "Reminder changes (dry run, nothing written):" in out.output and "+ 2026-10-28 08:01  Morning brief ready" in out.output
+    assert "Reminder changes (dry run, nothing written):" in out.output and "+ 2026-10-28 08:01  Today's Plan - Wed 28 Oct" in out.output
     assert {k: v for k, v in cli_world.files().items() if k != ".run.lock"} == before
     assert cli_world.rem.writes() == [] and cli_world.note.sent == []
 
@@ -530,14 +505,14 @@ def test_cli_scheduled_lock_held_notifies(cli_world, monkeypatch):
 
 
 def test_cli_scheduled_skips_the_second_time(cli_world, monkeypatch):
-    _use(monkeypatch, Claude({**PLAN, "extra_reminders": []}))
+    _use(monkeypatch, Claude(PLAN))
     assert CliRunner().invoke(cli.app, ["run", "scheduled"]).exit_code == 0
     out = CliRunner().invoke(cli.app, ["run", "scheduled"])
     assert out.exit_code == 0 and "already finished" in out.output
 
 
 def test_brief_files_are_600_in_a_700_folder(cli_world, monkeypatch):
-    _use(monkeypatch, Claude({**PLAN, "extra_reminders": []}))
+    _use(monkeypatch, Claude(PLAN))
     CliRunner().invoke(cli.app, ["run", "now"])
     folder = cli_world.data / "briefs"
     assert oct(folder.stat().st_mode & 0o777) == "0o700"
@@ -546,25 +521,24 @@ def test_brief_files_are_600_in_a_700_folder(cli_world, monkeypatch):
     assert os.listdir(folder) == ["2026-10-28.md"]
 
 
-# --- The brief item is never written in the past (M15) ------------------------------------------------------
+# --- The plan reminder is never written in the past (M15) ------------------------------------------------------
 
 
-def test_slow_run_moves_the_brief_item_after_the_write(tmp_path):
+def test_slow_run_moves_the_plan_reminder_after_the_write(tmp_path):
     # The run starts at 08:00 but its writes happen at 08:42 (e.g. a scheduled run spread over dark wakes).
     w = World(tmp_path)
     written_at = w.sc.now + timedelta(minutes=42)
     w.run(clock=lambda: written_at)
-    (brief,) = [c for c in w.rem.writes() if c[0] == "create" and "Morning brief ready" in c[2]]
-    assert brief[3] >= written_at + timedelta(minutes=1)
-    assert brief[3] == written_at + timedelta(minutes=1) and brief[3].second == 0  # 08:42:00 → 08:43
+    (daily,) = [c for c in w.rem.writes() if c[0] == "create" and c[2].startswith("Today's Plan")]
+    assert daily[3] == written_at + timedelta(minutes=1) and daily[3].second == 0  # 08:42:00 → 08:43
     state = load_state(w.data)
-    (key,) = [k for k, r in state.reminders.items() if r.source_type.value == "brief"]
-    assert key.endswith(brief[3].isoformat()) and brief[4].endswith(f"{key}]")  # state key and marker match the new time
+    (rec,) = [r for r in state.reminders.values() if r.source_type.value == "plan"]
+    assert rec.fire_at == daily[3] and rec.key == "plan:2026-10-28"  # one plan reminder a day, keyed by date
 
 
-def test_on_time_run_keeps_the_brief_time(tmp_path):
+def test_on_time_run_keeps_the_plan_time(tmp_path):
     w = World(tmp_path)
     w.run()
-    (brief,) = [c for c in w.rem.writes() if c[0] == "create" and "Morning brief ready" in c[2]]
-    assert brief[3] >= w.sc.now + timedelta(minutes=1)
-    assert brief[3] - w.sc.now <= timedelta(minutes=2)
+    (daily,) = [c for c in w.rem.writes() if c[0] == "create" and c[2].startswith("Today's Plan")]
+    assert daily[3] >= w.sc.now + timedelta(minutes=1)
+    assert daily[3] - w.sc.now <= timedelta(minutes=2)

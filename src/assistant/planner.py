@@ -1,10 +1,10 @@
-"""Reminder planning, no AI (FR-14–FR-18, ARCHITECTURE §6.1 steps 4–6).
+"""Reminder mechanics shared by the daily plan and the urgent re-checks, no AI (ARCHITECTURE §6.1, §13.4).
 
-Plain code computes the default reminders from preferences, so the same inputs
-always give the same reminders. Claude's extras are checked here and dropped
-with a code when they break a rule. Quiet hours apply to every reminder. The
-reconciler diffs the plan against state.json and only ever updates or deletes
-reminders recorded there (FR-16, S-4, safety test 7).
+`plan.py` decides which reminders a day needs (M17). This module holds the parts
+that don't depend on that: quiet hours, the planned-reminder record, the
+reconciler, which diffs the plan against state.json and only ever updates or
+deletes reminders recorded there (FR-16, S-4, safety test 7), and `apply_diff`.
+The Phase 1 default and extra reminder rules were removed at the M17 switch-over.
 
 Time arithmetic runs on real instants (UTC), and wall-clock times are built
 per local day, so DST days come out right.
@@ -19,14 +19,13 @@ from zoneinfo import ZoneInfo
 
 from assistant.integrations.reminders import ReminderNotFoundError, RemindersClient
 from assistant.logging_setup import RunLog
-from assistant.schemas import CalendarEvent, ExtraReminderProposal, Preferences, Task, TaskStatus, TimeRange
+from assistant.schemas import CalendarEvent, Preferences, TimeRange
 from assistant.state import (
     ItemType,
     ReminderKind,
     ReminderRecord,
     SourceType,
     State,
-    clean_title,
     content_hash,
     marker,
     reminder_key,
@@ -104,13 +103,7 @@ def apply_quiet_hours(fire_at: datetime, anchor: datetime | None, prefs: Prefere
 
 
 class Rule(StrEnum):
-    meeting_before = "meeting_before"
-    task_morning_of = "task_morning_of"
-    task_before_deadline = "task_before_deadline"
     birthday_evening_before = "birthday_evening_before"
-    brief = "brief"
-    extra = "extra"
-    # M17 (plan.py)
     plan = "plan"
     timed_before = "timed_before"
     urgent_check = "urgent_check"
@@ -125,8 +118,8 @@ class PlannedReminder:
     kind: ReminderKind
     rule: Rule
     quiet: QuietOutcome = QuietOutcome.none
-    reason: str | None = None  # extras only; never written to Reminders or logs
-    body: str | None = None  # M17: clean notes text, no marker (FR-43); None = Phase 1 `[pa:]` marker
+    reason: str | None = None  # unused since the switch-over (Phase 1 extras); never written to Reminders or logs
+    body: str | None = None  # clean notes text, no marker (FR-43); None = a Phase 1 `[pa:]` marker (tests only)
     item_type: ItemType | None = None  # M17: what the reminder is about, recorded in state.json
 
     @property
@@ -143,21 +136,11 @@ class PlannedReminder:
 
 
 class Skip(StrEnum):
-    """Why a default reminder or an extra wasn't planned. Logged as counts."""
+    """Why a candidate reminder wasn't planned. Logged as counts."""
 
     past = "past"
     beyond_window = "beyond_window"
-    after_deadline = "after_deadline"  # morning-of time is at or after the deadline
     duplicate = "duplicate"
-    not_allowed = "not_allowed"  # extras turned off in preferences
-    unknown_source = "unknown_source"
-    after_source = "after_source"  # extra fires at or after its event or deadline
-    duplicate_of_default = "duplicate_of_default"
-    over_cap = "over_cap"  # more than max_per_item extras for one item (FR-18)
-
-
-def _hhmm(moment: datetime, tz: ZoneInfo) -> str:
-    return moment.astimezone(tz).strftime("%H:%M")
 
 
 def _birthday_date(event: CalendarEvent, tz: ZoneInfo) -> date:
@@ -169,191 +152,17 @@ def _birthday_title(event: CalendarEvent) -> str:
     return f"Tomorrow: {name}"
 
 
-def _task_anchor(task: Task, tz: ZoneInfo) -> datetime | None:
-    """The deadline as an instant. A date-only deadline counts until the end of that day."""
-    d = task.deadline
-    if d is None:
-        return None
-    if isinstance(d, datetime):
-        return d.astimezone(tz)
-    return local_at(d + timedelta(days=1), time.min, tz)
-
-
-@dataclass
-class _Candidate:
-    title: str
-    fire_at: datetime
-    anchor: datetime | None
-    source_type: SourceType
-    source_id: str
-    rule: Rule
-
-
-def _default_candidates(prefs: Preferences, events: list[CalendarEvent], tasks: list[Task], now: datetime, include_brief: bool) -> Iterable[_Candidate | Skip]:
-    tz, rules = prefs.tz, prefs.reminders
-    for event in events:
-        if event.is_birthday:
-            day = _birthday_date(event, tz)
-            yield _Candidate(
-                _birthday_title(event),
-                local_at(day - timedelta(days=1), rules.birthdays.evening_before, tz),
-                local_at(day, time.min, tz),
-                SourceType.birthday,
-                event.id,
-                Rule.birthday_evening_before,
-            )
-        elif not event.all_day:  # all-day events get no "before" reminder (FR-2)
-            yield _Candidate(
-                f"{event.title} at {_hhmm(event.start, tz)}",
-                shift(event.start, -rules.meetings.before, tz),
-                event.start,
-                SourceType.meeting,
-                event.id,
-                Rule.meeting_before,
-            )
-    for task in tasks:
-        if task.status is TaskStatus.done or task.deadline is None:
-            continue
-        anchor = _task_anchor(task, tz)
-        timed = isinstance(task.deadline, datetime)
-        due_day = anchor.date() if timed else task.deadline
-        morning = local_at(due_day, rules.tasks_with_deadline.morning_of_due_day, tz)
-        if morning >= anchor:
-            yield Skip.after_deadline
-        else:
-            due = f"Due today at {_hhmm(anchor, tz)}" if timed else "Due today"
-            yield _Candidate(f"{due}: {task.title}", morning, anchor, SourceType.task, task.id, Rule.task_morning_of)
-        if timed:
-            yield _Candidate(
-                f"Due at {_hhmm(anchor, tz)}: {task.title}",
-                shift(anchor, -rules.tasks_with_deadline.before_deadline, tz),
-                anchor,
-                SourceType.task,
-                task.id,
-                Rule.task_before_deadline,
-            )
-    if include_brief:
-        today = now.astimezone(tz).date()
-        at = local_at(today, prefs.morning_brief.time, tz)
-        if at <= now:  # a later manual run: now + 1 min
-            at = shift(whole_minute(now.astimezone(tz)), timedelta(minutes=1), tz)
-        yield _Candidate(f"Morning brief ready (briefs/{today.isoformat()}.md)", at, None, SourceType.brief, today.isoformat(), Rule.brief)
-
-
 @dataclass
 class Plan:
+    """The day's planned reminders (built by `plan.build_day_plan`) and why candidates were skipped (counts)."""
+
     reminders: list[PlannedReminder] = field(default_factory=list)
     skipped_defaults: Counter = field(default_factory=Counter)
-    dropped_extras: list[tuple[int, Skip]] = field(default_factory=list)  # (index in the proposal, code)
-
-    def defaults(self) -> list[PlannedReminder]:
-        return [r for r in self.reminders if r.kind is ReminderKind.default]
-
-    def extras(self) -> list[PlannedReminder]:
-        return [r for r in self.reminders if r.kind is ReminderKind.extra]
 
 
 def _sorted(reminders: Iterable[PlannedReminder]) -> list[PlannedReminder]:
     return sorted(reminders, key=lambda r: (r.fire_at, r.key))
 
-
-def default_reminders(prefs: Preferences, events: list[CalendarEvent], tasks: list[Task], now: datetime, include_brief: bool = True) -> Plan:
-    """The default-rule reminders (FR-17): future, inside the window, quiet hours applied."""
-    plan, end, seen = Plan(), window_end(now, prefs.tz), {}
-    for c in _default_candidates(prefs, events, tasks, now, include_brief):
-        if isinstance(c, Skip):
-            plan.skipped_defaults[c] += 1
-            continue
-        fire_at, outcome = apply_quiet_hours(c.fire_at, c.anchor, prefs)
-        if fire_at <= now:
-            plan.skipped_defaults[Skip.past] += 1
-            continue
-        if fire_at >= end:
-            plan.skipped_defaults[Skip.beyond_window] += 1
-            continue
-        planned = PlannedReminder(clean_title(c.title), fire_at, c.source_type, c.source_id, ReminderKind.default, c.rule, outcome)
-        if planned.key in seen:  # e.g. morning-of and 1 h before land on the same minute
-            plan.skipped_defaults[Skip.duplicate] += 1
-            continue
-        seen[planned.key] = planned
-    plan.reminders = _sorted(seen.values())
-    return plan
-
-
-def _sources(events: list[CalendarEvent], tasks: list[Task], tz: ZoneInfo) -> dict[tuple[str, str], datetime | None]:
-    """Items an extra may point at, with the time it must fire before."""
-    sources: dict[tuple[str, str], datetime | None] = {}
-    for e in events:
-        if e.is_birthday:
-            sources[("birthday", e.id)] = local_at(_birthday_date(e, tz), time.min, tz)
-        else:
-            sources[("meeting", e.id)] = e.start if isinstance(e.start, datetime) else local_at(e.start, time.min, tz)
-    for t in tasks:
-        if t.status is not TaskStatus.done:
-            sources[("task", t.id)] = _task_anchor(t, tz)
-    return sources
-
-
-def validate_extras(
-    proposals: list[ExtraReminderProposal],
-    defaults: list[PlannedReminder],
-    prefs: Preferences,
-    events: list[CalendarEvent],
-    tasks: list[Task],
-    now: datetime,
-) -> tuple[list[PlannedReminder], list[tuple[int, Skip]]]:
-    """Keep the extras that pass every rule (FR-14.4, FR-18); drop the rest with a code."""
-    tz, rules = prefs.tz, prefs.reminders.extra_reminders
-    end, sources = window_end(now, tz), _sources(events, tasks, tz)
-    taken = {r.key for r in defaults}
-    kept: dict[str, PlannedReminder] = {}
-    per_item: Counter = Counter()
-    dropped: list[tuple[int, Skip]] = []
-    for i, p in enumerate(proposals):
-        item = (p.source_type, p.source_id)
-        if not rules.allowed:
-            dropped.append((i, Skip.not_allowed))
-            continue
-        if item not in sources:
-            dropped.append((i, Skip.unknown_source))
-            continue
-        anchor = sources[item]
-        fire_at, outcome = apply_quiet_hours(p.fire_at, anchor, prefs)
-        key = reminder_key(p.source_type, p.source_id, fire_at)
-        if p.fire_at <= now or fire_at <= now:
-            code = Skip.past
-        elif p.fire_at >= end or fire_at >= end:
-            code = Skip.beyond_window
-        elif anchor is not None and fire_at >= anchor:
-            code = Skip.after_source
-        elif key in taken:
-            code = Skip.duplicate_of_default
-        elif key in kept:
-            code = Skip.duplicate
-        elif per_item[item] >= rules.max_per_item:
-            code = Skip.over_cap
-        else:
-            kept[key] = PlannedReminder(
-                clean_title(p.title), fire_at, SourceType(p.source_type), p.source_id, ReminderKind.extra, Rule.extra, outcome, p.reason
-            )
-            per_item[item] += 1
-            continue
-        dropped.append((i, code))
-    return _sorted(kept.values()), dropped
-
-
-def build_plan(
-    prefs: Preferences,
-    events: list[CalendarEvent],
-    tasks: list[Task],
-    now: datetime,
-    extras: list[ExtraReminderProposal] = (),
-    include_brief: bool = True,
-) -> Plan:
-    plan = default_reminders(prefs, events, tasks, now, include_brief)
-    kept, plan.dropped_extras = validate_extras(list(extras), plan.reminders, prefs, events, tasks, now)
-    plan.reminders = _sorted([*plan.reminders, *kept])
-    return plan
 
 
 # --- Reconcile (FR-15, FR-16, FR-22) ---------------------------------------------------------

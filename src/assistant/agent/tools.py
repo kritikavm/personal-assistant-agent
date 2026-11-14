@@ -23,7 +23,7 @@ from pydantic import ValidationError
 from assistant.agent.runner import AgentFailure, FailureKind
 from assistant.inbox import InboxView, category_for, headings_for, wording_problem
 from assistant.integrations.google_calendar import WINDOW_DAYS, clamp_range, overlaps
-from assistant.planner import default_reminders, local_at
+from assistant.planner import local_at
 from assistant.schemas import (
     AnswerProposal,
     CalendarEvent,
@@ -31,7 +31,6 @@ from assistant.schemas import (
     BriefText,
     DailyPlanProposal,
     InboxLineResult,
-    InboxPlanProposal,
     Preferences,
     Task,
     TaskChangeProposal,
@@ -50,13 +49,12 @@ def qualified(name: str) -> str:
 
 # Per-flow allowlists (ARCHITECTURE §3).
 FLOW_TOOLS: dict[str, tuple[str, ...]] = {
-    "run": ("get_preferences", "get_tasks", "get_calendar_events", "get_default_reminders", "find_free_time", "submit_daily_plan"),
+    # The daily run (ARCHITECTURE §13.2): the Notes inbox and the brief text. Code builds every reminder.
+    "run": ("get_preferences", "get_tasks", "get_calendar_events", "get_inbox", "find_free_time", "submit_daily_plan"),
     "add": ("get_preferences", "get_tasks", "submit_task"),
     "ask": ("get_preferences", "get_tasks", "get_calendar_events", "find_free_time", "submit_answer", "propose_task_change"),
-    # M17 daily run (ARCHITECTURE §13.2). Runs beside Phase 1's `run` until the switch-over (M17 step 6).
-    "run_m17": ("get_preferences", "get_tasks", "get_calendar_events", "get_inbox", "find_free_time", "submit_daily_plan"),
 }
-DAILY_FLOWS = ("run", "run_m17")  # never see completed tasks (FR-11a)
+DAILY_FLOWS = ("run",)  # never see completed tasks (FR-11a)
 
 
 def allowlist(flow: str) -> frozenset[str]:
@@ -76,7 +74,7 @@ class Snapshot:
     tasks: list[Task]  # open tasks
     completed: dict[str, list[Task]] = field(default_factory=dict)  # by completion date
     tasks_error: str | None = None  # set when tasks.json couldn't be read (data gap)
-    inbox: InboxView | None = None  # M17: the Notes lines for this run (None outside run_m17)
+    inbox: InboxView | None = None  # the Notes lines for this run (None outside `run`)
 
     @property
     def tz(self):
@@ -181,20 +179,6 @@ def _as_written(value: Any) -> Any:
 
 def preferences(snap: Snapshot) -> dict[str, Any]:
     return _as_written(snap.prefs.model_dump())
-
-
-def defaults(snap: Snapshot, seen: Observed) -> dict[str, Any]:
-    events = snap.calendar.events if snap.calendar.available else []
-    plan = default_reminders(snap.prefs, events, snap.tasks, snap.now, include_brief=False)
-    for r in plan.reminders:
-        (seen.add_events if r.source_type.value in ("meeting", "birthday") else seen.add_tasks)([r.source_id])
-    return {
-        "calendar_available": snap.calendar.available,
-        "reminders": [
-            {"title": r.title, "fire_at": r.fire_at.isoformat(), "source_type": r.source_type.value, "source_id": r.source_id}
-            for r in plan.reminders
-        ],
-    }
 
 
 def free_time(snap: Snapshot, seen: Observed, day_value: Any, min_minutes: Any = None) -> dict[str, Any]:
@@ -328,49 +312,6 @@ def submit_task(snap: Snapshot, box: ProposalBox, args: dict[str, Any]) -> dict[
     return {"accepted": True}
 
 
-_LOCAL_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$")
-
-
-def _with_offset(value: Any, tz) -> Any:
-    """A local time without an offset ("2026-10-28T18:00") is read in the user's time zone."""
-    if isinstance(value, str) and _LOCAL_TIME.match(value):
-        try:
-            return datetime.fromisoformat(value).replace(tzinfo=tz).isoformat()
-        except ValueError:
-            return value
-    return value
-
-
-def submit_daily_plan(snap: Snapshot, seen: Observed, box: ProposalBox, args: dict[str, Any]) -> dict[str, Any]:
-    """The brief text and extra reminders. Extras may only point at items shown this session (S-17).
-
-    Rules that need the plan (window, cap, duplicates, quiet hours) are the planner's job:
-    it drops a failing extra instead of asking again (FR-18).
-    """
-    refused = box.start_attempt("a plan")
-    if refused:
-        return refused
-    data = dict(args)
-    if isinstance(data.get("extra_reminders"), list):
-        data["extra_reminders"] = [
-            {**x, "fire_at": _with_offset(x.get("fire_at"), snap.tz)} if isinstance(x, dict) else x for x in data["extra_reminders"]
-        ]
-    try:
-        proposal = DailyPlanProposal.model_validate(data)
-    except ValidationError as e:
-        return box.reject(*_validation_errors(e))
-    unknown = [
-        i
-        for i, x in enumerate(proposal.extra_reminders)
-        if x.source_id not in (seen.task_ids if x.source_type == "task" else seen.event_ids)
-    ]
-    if unknown:
-        paths = [f"extra_reminders[{i}].source_id" for i in unknown]
-        return box.reject([f"{p}: not an ID of that type returned by a tool this session" for p in paths], paths)
-    box.accepted = proposal
-    return {"accepted": True}
-
-
 def inbox(snap: Snapshot) -> dict[str, Any]:
     view = snap.inbox or InboxView(available=False, error="not_read")
     return view.as_json()
@@ -417,8 +358,8 @@ def _line_problems(snap: Snapshot, items: list[Any]) -> tuple[dict[str, InboxLin
     return {r.line_id: r for r in parsed.values()}, problems
 
 
-def submit_inbox_plan(snap: Snapshot, box: ProposalBox, args: dict[str, Any]) -> dict[str, Any]:
-    """M17 `submit_daily_plan`: the brief text and one result per new inbox line (ARCHITECTURE §13.2, S-24).
+def submit_daily_plan(snap: Snapshot, box: ProposalBox, args: dict[str, Any]) -> dict[str, Any]:
+    """`submit_daily_plan`: the brief text and one result per new inbox line (ARCHITECTURE §13.2, S-24).
 
     Any problem on the first try → rejected with field paths. On the last try the brief must be valid;
     inbox results that still fail are left out, and code imports those lines as written (FR-32).
@@ -449,7 +390,7 @@ def submit_inbox_plan(snap: Snapshot, box: ProposalBox, args: dict[str, Any]) ->
         return box.reject(messages, paths)
     if messages:  # last try: keep the brief and the valid results; the rest fall back to code
         box.error_paths.append(paths)
-    box.accepted = InboxPlanProposal(brief=brief, inbox=list(valid.values()))
+    box.accepted = DailyPlanProposal(brief=brief, inbox=list(valid.values()))
     return {"accepted": True}
 
 
@@ -652,29 +593,6 @@ DAILY_PLAN_SCHEMA = {
                 "data_gaps": {"type": "array", "items": {"type": "string"}, "description": "Anything you couldn't check, other than the gaps code adds"},
             },
         },
-        "extra_reminders": {
-            "type": "array",
-            "description": "Extra reminders for important items only; may be empty",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "title": {"type": "string"},
-                    "fire_at": {"type": "string", "description": "YYYY-MM-DDTHH:MM local time, or with a UTC offset"},
-                    "source_type": {"type": "string", "description": "meeting, task or birthday"},
-                    "source_id": {"type": "string", "description": "ID of the event or task, as returned by a tool"},
-                    "reason": {"type": "string", "description": "One line: why this item needs an extra reminder"},
-                },
-            },
-        },
-    },
-}
-
-
-# Types and descriptions only, for the same reason as TASK_PROPOSAL_SCHEMA.
-INBOX_PLAN_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "brief": DAILY_PLAN_SCHEMA["properties"]["brief"],
         "inbox": {
             "type": "array",
             "description": "One result for every new line from get_inbox (new: true); none for lines already imported",
@@ -748,11 +666,6 @@ def build_tools(flow: str, snap: Snapshot, seen: Observed, box: ProposalBox | No
         "get_preferences": tool("get_preferences", "My preferences: time zone, working hours, reminder rules, categories." + UNTRUSTED, _schema({}))(
             _wrap(lambda a: preferences(snap))
         ),
-        "get_default_reminders": tool(
-            "get_default_reminders",
-            "Reminders code has already planned from my rules, so extra reminders don't duplicate them." + UNTRUSTED,
-            _schema({}),
-        )(_wrap(lambda a: defaults(snap, seen))),
         "get_inbox": tool(
             "get_inbox",
             "The lines of my Notes inbox: new ones to sort, and already-imported ones for context." + UNTRUSTED,
@@ -774,17 +687,10 @@ def build_tools(flow: str, snap: Snapshot, seen: Observed, box: ProposalBox | No
     if box is not None and flow == "run":
         available["submit_daily_plan"] = tool(
             "submit_daily_plan",
-            "Submit the brief text and any extra reminders. Code validates them and does every write. "
-            "If it's rejected, fix the listed fields and submit once more.",
-            DAILY_PLAN_SCHEMA,
-        )(_wrap(lambda a: submit_daily_plan(snap, seen, box, a)))
-    if box is not None and flow == "run_m17":
-        available["submit_daily_plan"] = tool(
-            "submit_daily_plan",
             "Submit the brief text and one result for every new inbox line. Code checks them and does every write. "
             "If it's rejected, fix the listed fields and submit once more.",
-            INBOX_PLAN_SCHEMA,
-        )(_wrap(lambda a: submit_inbox_plan(snap, box, a)))
+            DAILY_PLAN_SCHEMA,
+        )(_wrap(lambda a: submit_daily_plan(snap, box, a)))
     if box is not None and flow == "ask":
         available["submit_answer"] = tool(
             "submit_answer",

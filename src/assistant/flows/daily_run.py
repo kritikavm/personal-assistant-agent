@@ -1,14 +1,15 @@
-"""The daily run: brief and reminders (FR-12–FR-18, FR-22–FR-25, ARCHITECTURE §6.1).
+"""The daily run: the Notes inbox, the brief and the daily plan reminder (ARCHITECTURE §6.1, §13.4).
 
 The caller holds the run lock and has passed the startup guard. This module:
-preflight (tasks, calendar, Reminders, state.json) → one `run` session →
-`submit_daily_plan` → planner → reconcile → writes (Reminders, state.json,
-brief file, notification) → log.
+preflight (tasks, calendar, Reminders, state.json) → read the Notes inbox and decide
+removed lines → one `run` session → `submit_daily_plan` → import (tasks.json) →
+day plan → reconcile → writes (Reminders, state.json, brief file, notification) → log.
 
-Claude writes only the brief's summary, focus and extra data gaps, and proposes
-extra reminders. Code fills the schedule, due-today, overdue and free-time
-lists from the same snapshot, adds every data gap it knows about, and does every
-write. `dry_run` plans and renders everything and writes only log lines.
+Claude writes only the brief's summary, focus and extra data gaps, and sorts the new
+inbox lines. Code fills the brief's lists, adds every data gap it knows about, builds
+every reminder and does every write. `dry_run` plans and renders everything and writes
+only log lines. The Phase 1 run (default and extra reminders) was removed at the M17
+switch-over (step 6, 2026-11-13).
 """
 
 from collections.abc import Awaitable, Callable
@@ -19,7 +20,7 @@ from pathlib import Path
 from claude_agent_sdk import ClaudeAgentOptions
 
 from assistant.agent.permissions import PermissionGate
-from assistant.agent.prompts import daily_m17_prompt, daily_prompt
+from assistant.agent.prompts import daily_prompt
 from assistant.agent.runner import SessionResult, build_options, run_session
 from assistant.agent.tools import Observed, ProposalBox, Snapshot, allowlist, build_server, calendar_window, free_time
 from assistant.inbox import InboxView, KnownLine, LineResult, Removals, decide_removals, lines_of, resolve, task_fields
@@ -29,9 +30,9 @@ from assistant.integrations.notify import Notifier
 from assistant.integrations.reminders import AGENT_LIST, ReminderAccess, RemindersClient
 from assistant.logging_setup import BRIEFS_DIR, RunLog
 from assistant.plan import build_day_plan, held
-from assistant.planner import ApplyResult, Diff, Plan, apply_diff, build_plan, reconcile
+from assistant.planner import ApplyResult, Diff, Plan, apply_diff, reconcile
 from assistant.schemas import CalendarEvent, CalendarResult, DailyPlanProposal, Preferences, Task
-from assistant.state import InboxLine, LastRun, RunStatus, SourceType, State, StateError, StateProblem, check_state, load_state, save_state
+from assistant.state import InboxLine, LastRun, RunStatus, State, StateError, StateProblem, check_state, load_state, save_state
 from assistant.tasks_store import TaskStore, TaskStoreError, atomic_write_text
 
 MAX_TURNS = 15  # step limit for `run` (ARCHITECTURE key decisions)
@@ -360,18 +361,17 @@ def preflight(
 
 
 async def plan_session(
-    snap: Snapshot, *, cwd: Path, log: RunLog | None = None, session: Session = run_session, flow: str = "run"
+    snap: Snapshot, *, cwd: Path, log: RunLog | None = None, session: Session = run_session
 ) -> tuple[DailyPlanProposal, SessionResult, list[list[str]], list[str]]:
     """The `run` session: (proposal, session result, invalid attempts' field paths, denied tool names).
 
-    `flow` is "run" (Phase 1) or "run_m17" (the Notes inbox and daily plan). Raises AgentFailure
-    (usage, step limit, malformed output, no proposal, …).
+    Raises AgentFailure (usage, step limit, malformed output, no proposal, …).
     """
+    flow = "run"
     seen, box = Observed(), ProposalBox()
     gate = PermissionGate(flow, allowlist(flow), snap.today, log)
     servers, names = build_server(flow, snap, seen, box)
-    prompt = daily_m17_prompt if flow == "run_m17" else daily_prompt
-    options = build_options(system_prompt=prompt(snap.now, snap.tz), max_turns=MAX_TURNS, cwd=cwd, allowed_tools=names, mcp_servers=servers, gate=gate)
+    options = build_options(system_prompt=daily_prompt(snap.now, snap.tz), max_turns=MAX_TURNS, cwd=cwd, allowed_tools=names, mcp_servers=servers, gate=gate)
     try:
         result = await session(f"Prepare my morning brief for {snap.today.strftime('%A')} {snap.today.isoformat()}.", options)
     finally:
@@ -379,16 +379,6 @@ async def plan_session(
             for i, paths in enumerate(box.error_paths, 1):
                 log.event("proposal_invalid", attempt=i, field_paths=paths)
     return box.result("submit_daily_plan"), result, box.error_paths, gate.denied
-
-
-def unavailable_sources(snap: Snapshot) -> frozenset[SourceType]:
-    """Source types whose reminders are kept, not deleted, because their data is missing this run (FR-22)."""
-    out = set()
-    if not snap.calendar.available:
-        out |= {SourceType.meeting, SourceType.birthday}
-    if snap.tasks_error:
-        out.add(SourceType.task)
-    return frozenset(out)
 
 
 def _reminders_line(diff: Diff | None, applied: ApplyResult | None, blocked: str | None, dry_run: bool) -> str:
@@ -414,13 +404,12 @@ async def daily_run(
     log: RunLog | None = None,
     session: Session = run_session,
     clock: Callable[[], datetime] | None = None,
-    notes: NotesClient | None = None,
+    notes: NotesClient,
 ) -> RunResult:
     """One daily run. Raises AgentFailure if the AI step fails; then nothing but log lines was written.
 
     `clock` is the real time when the Reminders writes happen (default: the system clock); `now` is
-    fixed at the start of the run and used for planning. With a Notes client, the run is the M17 one
-    (Notes inbox and daily plan, `inbox_run`); without, Phase 1 (until the switch-over, M17 step 6).
+    fixed at the start of the run and used for planning.
     """
     tz = prefs.tz
     clock = clock or (lambda: datetime.now(tz))
@@ -429,90 +418,14 @@ async def daily_run(
         if log:
             log.event("already_ran", date=today.isoformat())
         return RunResult(skipped=True)
-    if notes is not None:
-        return await inbox_run(
-            data_dir, prefs, now, trigger=trigger, dry_run=dry_run, calendar=calendar, calendar_error=calendar_error,
-            reminders=reminders, notes=notes, notifier=notifier, log=log, session=session, clock=clock,
-        )  # fmt: skip
-
-    pre = preflight(data_dir, prefs, now, calendar, calendar_error, reminders, dry_run, log)
-    snap = pre.snap
-    proposal, session_result, error_paths, denied = await plan_session(snap, cwd=data_dir, log=log, session=session)
-    if log:
-        log.event("plan_proposed", count=len(proposal.extra_reminders), attempt=len(error_paths) + 1)
-
-    events = snap.calendar.events if snap.calendar.available else []
-    plan = build_plan(prefs, events, snap.tasks, now, proposal.extra_reminders)
-    if log:
-        log.event("reminders_planned", count=len(plan.reminders), skipped=sum(plan.skipped_defaults.values()))
-        for _, code in plan.dropped_extras:
-            log.event("extra_dropped", status=code.value)
-    diff = reconcile(plan.reminders, pre.state, now, unavailable_sources(snap)) if pre.state is not None else None
-
-    due, late = task_lists(snap)
-    gaps = code_gaps(snap, pre.blocked)
-    brief = Brief(
-        day=today,
-        generated=now,
-        trigger=trigger,
-        summary=proposal.brief.summary,
-        focus=list(proposal.brief.focus),
-        schedule=todays_events(snap),
-        due_today=due,
-        overdue=late,
-        free_blocks=free_blocks(snap),
-        data_gaps=gaps + list(proposal.brief.data_gaps),
-        calendar_available=snap.calendar.available,
-        tasks_available=snap.tasks_error is None,
-    )
-    result = RunResult(brief=brief, proposal=proposal, plan=plan, diff=diff, blocked=pre.blocked, session=session_result, error_paths=error_paths, denied_tools=denied)
-
-    if dry_run:
-        brief.reminders = _reminders_line(diff, None, pre.blocked, True)
-        result.markdown = render(brief, tz)
-        if log and diff is not None:
-            log.event("dry_run_plan", created=len(diff.create), updated=len(diff.update), deleted=len(diff.delete), kept=len(diff.kept), forgotten=len(diff.forget))
-        result.status = RunStatus.partial if degraded(snap, pre.blocked) else RunStatus.ok
-        if log:
-            log.status = result.status.value
-        return result
-
-    # 1. Reminders (only if not blocked), 2. state.json, 3. brief file, 4. notification, 5. log.
-    applied = None
-    if pre.blocked is None:
-        applied = apply_diff(diff, reminders, pre.state, log, prefs=prefs, clock=clock)
-        if log:
-            log.event("reminders_applied", created=applied.created, updated=applied.updated, deleted=applied.deleted, kept=len(diff.kept), forgotten=applied.forgotten, missing=applied.missing)
-    result.applied = applied
-    status = RunStatus.partial if degraded(snap, pre.blocked) or (applied and applied.error) else RunStatus.ok
-    if pre.state is not None:
-        pre.state.last_runs[trigger] = LastRun(date=today, status=status)
-        save_state(data_dir, pre.state)
-
-    brief.reminders = _reminders_line(diff, applied, pre.blocked, False)
-    result.markdown = render(brief, tz)
-    folder = data_dir / BRIEFS_DIR
-    folder.mkdir(mode=0o700, exist_ok=True)
-    result.brief_path = folder / f"{today.isoformat()}.md"
-    atomic_write_text(result.brief_path, result.markdown)
-    if log:
-        log.event("brief_written", date=today.isoformat())
-
-    reminders_ok = pre.blocked is None and not (applied and applied.error)
-    try:
-        notifier.notify(NOTIFY_TITLE, notification_text(brief, reminders_ok))
-        if log:
-            log.event("notification_sent")
-    except Exception as e:  # noqa: BLE001 - a failed notification never fails the run (ARCHITECTURE §8)
-        if log:
-            log.event("notification_failed", error_code=e.__class__.__name__)
-    result.status = status
-    if log:
-        log.status = status.value
-    return result
+    return await inbox_run(
+        data_dir, prefs, now, trigger=trigger, dry_run=dry_run, calendar=calendar, calendar_error=calendar_error,
+        reminders=reminders, notes=notes, notifier=notifier, log=log, session=session, clock=clock,
+    )  # fmt: skip
 
 
-# --- M17: the daily run with the Notes inbox and the daily plan (ARCHITECTURE §13.4) -------------------------------
+
+# --- The Notes inbox and the daily plan (ARCHITECTURE §13.4) -------------------------------
 
 
 @dataclass
@@ -587,7 +500,7 @@ async def inbox_run(
     snap.tasks = [t for t in snap.tasks if t.id not in set(removals.complete)]  # Claude never sees them as open
     snap.inbox = intake.view
 
-    proposal, session_result, error_paths, denied = await plan_session(snap, cwd=data_dir, log=log, session=session, flow="run_m17")
+    proposal, session_result, error_paths, denied = await plan_session(snap, cwd=data_dir, log=log, session=session)
     results = resolve(intake.view, {r.line_id: r for r in proposal.inbox}, prefs.categories) if intake.view.available else []
     store = TaskStore(data_dir, tz, now=lambda: now)
     task_results = [r for r in results if r.kind == "task"]
