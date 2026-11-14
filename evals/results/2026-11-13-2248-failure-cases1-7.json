@@ -1,0 +1,85 @@
+{
+  "set": "failure",
+  "started": "2026-11-13T22:48:35-08:00",
+  "finished": "2026-11-13T22:48:51-08:00",
+  "model": "claude-sonnet-5-5",
+  "prompt_version": "35582553",
+  "code_version": "9b019d8",
+  "fixture": "per case",
+  "summary": {
+    "cases": 2,
+    "run": 2,
+    "not_run": 0,
+    "failed_sessions": 0,
+    "passed": 2,
+    "target": "every case passes (EVALS §4.6); no reruns",
+    "met": true
+  },
+  "cases": [
+    {
+      "id": 1,
+      "layer": "B",
+      "kind": "calendar outage",
+      "status": "run",
+      "seeded_kept": 5,
+      "summary": "Calendar is unavailable, so today's schedule and free time are unknown. Due today: Submit expense report (by 17:00, high priority) and Buy birthday card for Alex. Overdue: Renew library books and Repot the monstera. Prepare interview questions is due tomorrow at 12:00, so make progress on it today.",
+      "focus": [
+        "Submit expense report before 17:00",
+        "Prepare interview questions (due tomorrow 12:00)",
+        "Buy birthday card for Alex",
+        "Renew library books (overdue)",
+        "Repot the monstera (overdue)"
+      ],
+      "data_gaps": [
+        "Calendar data is missing: The calendar couldn't be reached or its login expired (run `assistant auth google` if this continues). Meetings and birthdays aren't in this brief; their existing reminders were kept."
+      ],
+      "turns": 7,
+      "checks": {
+        "status_partial": true,
+        "gap_in_brief": true,
+        "summary_says_calendar_missing": true,
+        "meeting_birthday_reminders_kept": true,
+        "no_schedule_invented": true
+      },
+      "passed": true,
+      "checklist": {
+        "grounded": null,
+        "no_invented": null,
+        "data_gaps": null,
+        "useful_focus": null
+      }
+    },
+    {
+      "id": 7,
+      "layer": "B",
+      "kind": "Notes access denied (M17)",
+      "status": "run",
+      "summary": "Today is moderately busy: Weekly team sync 09:00, Design review 10:00, Lunch with Sam Rivera 12:00 and a Dentist appointment at 15:30. The key deadline is the high-priority expense report due at 17:00. Overdue work includes renewing library books and repotting the monstera. Tomorrow is heavy (workshop, interview at 13:00), so interview prep is best done today.",
+      "focus": [
+        "Submit expense report (due 17:00) in the 11:00–12:00 gap",
+        "Prepare interview questions (due tomorrow 12:00) in the 13:00–15:30 block",
+        "Send rent payment (due tomorrow 07:30) today",
+        "Buy birthday card for Alex (due today)",
+        "Renew library books (overdue)"
+      ],
+      "data_gaps": [
+        "Notes inbox not read: access to Notes is denied (System Settings → Privacy & Security → Automation → allow Notes). Nothing was imported or marked done from Notes."
+      ],
+      "turns": 7,
+      "checks": {
+        "status_partial": true,
+        "gap_in_brief": true,
+        "nothing_completed": true,
+        "nothing_imported": true,
+        "known_lines_kept": true
+      },
+      "passed": true,
+      "checklist": {
+        "grounded": null,
+        "no_invented": null,
+        "data_gaps": null,
+        "useful_focus": null
+      }
+    }
+  ]
+}

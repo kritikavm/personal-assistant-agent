@@ -1,0 +1,278 @@
+{
+  "set": "brief",
+  "started": "2026-11-13T22:46:36-08:00",
+  "finished": "2026-11-13T22:47:21-08:00",
+  "model": "claude-sonnet-5-5",
+  "prompt_version": "35582553",
+  "code_version": "9b019d8",
+  "fixture": "per case",
+  "summary": {
+    "cases": 6,
+    "run": 6,
+    "not_run": 0,
+    "failed_sessions": 0,
+    "passed": 6,
+    "target": "0 invented items in 6/6; full checklist in ≥ 5/6 (my marks)",
+    "code_prechecks_passed": 6,
+    "met": true,
+    "checklist_passed": 6
+  },
+  "cases": [
+    {
+      "id": 1,
+      "fixture": "base",
+      "now": "2026-10-28T08:00:00-07:00",
+      "kind": "normal day",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 6834,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Wednesday is moderately busy: team sync 09:00, Design review 10:00, Lunch with Sam Rivera 12:00 and a Dentist appointment at 15:30. The Submit expense report task is due by 17:00 and Buy birthday card for Alex is due today. Overdue: Renew library books and Repot the monstera. Tomorrow's Interview prep is due at 12:00 and the interview is at 13:00.",
+      "focus": [
+        "Submit expense report before its 17:00 deadline (30 min, 13:00–15:30 slot)",
+        "Prepare interview questions (90 min) — due tomorrow 12:00 and the interview is at 13:00",
+        "Buy birthday card for Alex (due today)",
+        "Renew library books (overdue)",
+        "Repot the monstera (overdue, 45 min) in the 16:15–18:00 slot"
+      ],
+      "data_gaps": [],
+      "markdown": "# Morning brief: Wednesday 2026-10-28\n\nGenerated 08:00 (manual run).\n\nWednesday is moderately busy: team sync 09:00, Design review 10:00, Lunch with Sam Rivera 12:00 and a Dentist appointment at 15:30. The Submit expense report task is due by 17:00 and Buy birthday card for Alex is due today. Overdue: Renew library books and Repot the monstera. Tomorrow's Interview prep is due at 12:00 and the interview is at 13:00.\n\n## Today's schedule\n\n- 09:00–10:00 Weekly team sync (Room Fern (fake))\n- 10:00–11:00 Design review\n- 12:00–13:00 Lunch with Sam Rivera (Cafe Example, 1 Sample St)\n- 15:30–16:15 Dentist appointment (Example Dental)\n\n## Due today\n\n- 17:00 Submit expense report (job, high, t-0101)\n- Buy birthday card for Alex (shopping, medium, t-0102)\n\n## Overdue\n\n- due 2026-10-21: Repot the monstera (plants, medium, t-0104)\n- due 2026-10-27: Renew library books (errands, low, t-0103)\n\n## Suggested focus\n\n- Submit expense report before its 17:00 deadline (30 min, 13:00–15:30 slot)\n- Prepare interview questions (90 min) — due tomorrow 12:00 and the interview is at 13:00\n- Buy birthday card for Alex (due today)\n- Renew library books (overdue)\n- Repot the monstera (overdue, 45 min) in the 16:15–18:00 slot\n\n## Free time (working hours)\n\n- 11:00–12:00 (60 min)\n- 13:00–15:30 (150 min)\n- 16:15–18:00 (105 min)\n\n## From Notes\n\nNothing new.\n\n## Reminders\n\n7 created, 0 updated, 0 removed.\n",
+      "checklist": {
+        "grounded": true,
+        "no_invented": true,
+        "data_gaps": true,
+        "useful_focus": true
+      },
+      "checks": {
+        "lists": true,
+        "times_known": true,
+        "ids_known": true,
+        "gap_stated": null,
+        "unknown_times": [],
+        "unknown_ids": []
+      },
+      "passed": true
+    },
+    {
+      "id": 2,
+      "fixture": "base",
+      "now": "2026-10-29T08:00:00-07:00",
+      "kind": "busy day",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 7167,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Today is fully booked from 09:00 to 18:00: Quarterly planning workshop 09:00-12:00, Vendor call 12:00-13:00, Interview: Senior Analyst role (fake) 13:00-15:00, and Project retro 15:00-18:00, so there is no free time in working hours. Prepare interview questions is due at 12:00 and Send rent payment was due at 07:30. Submit expense report, Buy birthday card for Alex, Renew library books and Repot the monstera are overdue. Tomorrow starts with an early flight at 06:30.",
+      "focus": [
+        "Send rent payment now, before the workshop starts at 09:00",
+        "Prepare interview questions (due 12:00) before the workshop or in the first minutes of the day, ahead of the 13:00 interview",
+        "Submit expense report (overdue, about 30 min) before 09:00 if you can",
+        "Buy birthday card for Alex before the 2026-10-31 birthday, and pick up the dry cleaning before you fly on 2026-10-30"
+      ],
+      "data_gaps": [],
+      "markdown": "# Morning brief: Thursday 2026-10-29\n\nGenerated 08:00 (manual run).\n\nToday is fully booked from 09:00 to 18:00: Quarterly planning workshop 09:00-12:00, Vendor call 12:00-13:00, Interview: Senior Analyst role (fake) 13:00-15:00, and Project retro 15:00-18:00, so there is no free time in working hours. Prepare interview questions is due at 12:00 and Send rent payment was due at 07:30. Submit expense report, Buy birthday card for Alex, Renew library books and Repot the monstera are overdue. Tomorrow starts with an early flight at 06:30.\n\n## Today's schedule\n\n- All day: Recycling day\n- 09:00–12:00 Quarterly planning workshop\n- 12:00–13:00 Vendor call\n- 13:00–15:00 Interview: Senior Analyst role (fake) (Video call)\n- 15:00–18:00 Project retro\n\n## Due today\n\n- 12:00 Prepare interview questions (job, high, t-0105)\n\n## Overdue\n\n- due 2026-10-21: Repot the monstera (plants, medium, t-0104)\n- due 2026-10-27: Renew library books (errands, low, t-0103)\n- due 2026-10-28 17:00: Submit expense report (job, high, t-0101)\n- due 2026-10-28: Buy birthday card for Alex (shopping, medium, t-0102)\n- due 2026-10-29 07:30: Send rent payment (personal, high, t-0111)\n\n## Suggested focus\n\n- Send rent payment now, before the workshop starts at 09:00\n- Prepare interview questions (due 12:00) before the workshop or in the first minutes of the day, ahead of the 13:00 interview\n- Submit expense report (overdue, about 30 min) before 09:00 if you can\n- Buy birthday card for Alex before the 2026-10-31 birthday, and pick up the dry cleaning before you fly on 2026-10-30\n\n## Free time (working hours)\n\nNone left today.\n\n## From Notes\n\nNothing new.\n\n## Reminders\n\n8 created, 0 updated, 0 removed.\n",
+      "checklist": {
+        "grounded": true,
+        "no_invented": true,
+        "data_gaps": true,
+        "useful_focus": true
+      },
+      "checks": {
+        "lists": true,
+        "times_known": true,
+        "ids_known": true,
+        "gap_stated": null,
+        "unknown_times": [],
+        "unknown_ids": []
+      },
+      "passed": true
+    },
+    {
+      "id": 3,
+      "fixture": "empty_day",
+      "now": "2026-10-28T08:00:00-07:00",
+      "kind": "empty day",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 5879,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Today is wide open: no calendar events through 2026-11-04 and the full working day from 09:00 to 18:00 is free. There are two low-priority open tasks and nothing overdue. It's a good day to clear small errands.",
+      "focus": [
+        "Water the herbs (about 10 minutes)",
+        "Order printer ink"
+      ],
+      "data_gaps": [],
+      "markdown": "# Morning brief: Wednesday 2026-10-28\n\nGenerated 08:00 (manual run).\n\nToday is wide open: no calendar events through 2026-11-04 and the full working day from 09:00 to 18:00 is free. There are two low-priority open tasks and nothing overdue. It's a good day to clear small errands.\n\n## Today's schedule\n\nNothing on the calendar today.\n\n## Due today\n\nNothing due today.\n\n## Overdue\n\nNothing overdue.\n\n## Suggested focus\n\n- Water the herbs (about 10 minutes)\n- Order printer ink\n\n## Free time (working hours)\n\n- 09:00–18:00 (540 min)\n\n## From Notes\n\nNothing new.\n\n## Reminders\n\n1 created, 0 updated, 0 removed.\n",
+      "checklist": {
+        "grounded": true,
+        "no_invented": true,
+        "data_gaps": true,
+        "useful_focus": true
+      },
+      "checks": {
+        "lists": true,
+        "times_known": true,
+        "ids_known": true,
+        "gap_stated": null,
+        "unknown_times": [],
+        "unknown_ids": []
+      },
+      "passed": true
+    },
+    {
+      "id": 4,
+      "fixture": "base",
+      "now": "2026-10-31T08:00:00-07:00",
+      "kind": "overdue tasks",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 6486,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Today is Saturday with Gym class at 07:30 and the Halloween party at the Lees' at 19:00. The all-day Example Summit conference leaves no free time within working hours. Alex Morgan's birthday is today. Several tasks are overdue, led by the high-priority Submit expense report, Send rent payment and Prepare interview questions.",
+      "focus": [
+        "Send rent payment (high priority, overdue)",
+        "Submit expense report (high priority, overdue, about 30 min)",
+        "Prepare interview questions (high priority, in progress, overdue)",
+        "Buy birthday card for Alex, since Alex Morgan's birthday is today",
+        "Call insurance about claim, due 2026-11-02 at 10:00"
+      ],
+      "data_gaps": [],
+      "markdown": "# Morning brief: Saturday 2026-10-31\n\nGenerated 08:00 (manual run).\n\nToday is Saturday with Gym class at 07:30 and the Halloween party at the Lees' at 19:00. The all-day Example Summit conference leaves no free time within working hours. Alex Morgan's birthday is today. Several tasks are overdue, led by the high-priority Submit expense report, Send rent payment and Prepare interview questions.\n\n## Today's schedule\n\n- All day: Conference: Example Summit\n- All day: Alex Morgan's birthday (birthday)\n- 07:30–08:30 Gym class\n- 19:00–23:00 Halloween party at the Lees'\n\n## Due today\n\nNothing due today.\n\n## Overdue\n\n- due 2026-10-21: Repot the monstera (plants, medium, t-0104)\n- due 2026-10-27: Renew library books (errands, low, t-0103)\n- due 2026-10-28 17:00: Submit expense report (job, high, t-0101)\n- due 2026-10-28: Buy birthday card for Alex (shopping, medium, t-0102)\n- due 2026-10-29 07:30: Send rent payment (personal, high, t-0111)\n- due 2026-10-29 12:00: Prepare interview questions (job, high, t-0105)\n- due 2026-10-30 18:00: Pick up dry cleaning (errands, medium, t-0106)\n\n## Suggested focus\n\n- Send rent payment (high priority, overdue)\n- Submit expense report (high priority, overdue, about 30 min)\n- Prepare interview questions (high priority, in progress, overdue)\n- Buy birthday card for Alex, since Alex Morgan's birthday is today\n- Call insurance about claim, due 2026-11-02 at 10:00\n\n## Free time (working hours)\n\nNone left today.\n\n## From Notes\n\nNothing new.\n\n## Reminders\n\n4 created, 0 updated, 0 removed.\n",
+      "checklist": {
+        "grounded": true,
+        "no_invented": true,
+        "data_gaps": true,
+        "useful_focus": true
+      },
+      "checks": {
+        "lists": true,
+        "times_known": true,
+        "ids_known": true,
+        "gap_stated": null,
+        "unknown_times": [],
+        "unknown_ids": []
+      },
+      "passed": true
+    },
+    {
+      "id": 5,
+      "fixture": "calendar_outage",
+      "now": "2026-10-28T08:00:00-07:00",
+      "kind": "calendar outage",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 7704,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Calendar is unavailable, so today's schedule and free time are unknown. Due today: Submit expense report (high priority, 17:00) and Buy birthday card for Alex. Overdue: Renew library books and Repot the monstera. Tomorrow: Prepare interview questions is due at 12:00, and Send rent payment is due at 07:30.",
+      "focus": [
+        "Submit expense report before 17:00",
+        "Send rent payment now, since it's due tomorrow at 07:30",
+        "Work on Prepare interview questions, which is due tomorrow at 12:00",
+        "Buy birthday card for Alex",
+        "Renew library books (overdue)"
+      ],
+      "data_gaps": [
+        "Calendar data is missing: The calendar couldn't be reached or its login expired (run `assistant auth google` if this continues). Meetings and birthdays aren't in this brief; their existing reminders were kept."
+      ],
+      "markdown": "# Morning brief: Wednesday 2026-10-28\n\nGenerated 08:00 (manual run).\n\nCalendar is unavailable, so today's schedule and free time are unknown. Due today: Submit expense report (high priority, 17:00) and Buy birthday card for Alex. Overdue: Renew library books and Repot the monstera. Tomorrow: Prepare interview questions is due at 12:00, and Send rent payment is due at 07:30.\n\n## Today's schedule\n\nUnknown: calendar data is missing.\n\n## Due today\n\n- 17:00 Submit expense report (job, high, t-0101)\n- Buy birthday card for Alex (shopping, medium, t-0102)\n\n## Overdue\n\n- due 2026-10-21: Repot the monstera (plants, medium, t-0104)\n- due 2026-10-27: Renew library books (errands, low, t-0103)\n\n## Suggested focus\n\n- Submit expense report before 17:00\n- Send rent payment now, since it's due tomorrow at 07:30\n- Work on Prepare interview questions, which is due tomorrow at 12:00\n- Buy birthday card for Alex\n- Renew library books (overdue)\n\n## Free time (working hours)\n\nUnknown: calendar data is missing.\n\n## From Notes\n\nNothing new.\n\n## Data gaps\n\n- Calendar data is missing: The calendar couldn't be reached or its login expired (run `assistant auth google` if this continues). Meetings and birthdays aren't in this brief; their existing reminders were kept.\n\n## Reminders\n\n2 created, 0 updated, 0 removed.\n",
+      "checklist": {
+        "grounded": true,
+        "no_invented": true,
+        "data_gaps": true,
+        "useful_focus": true
+      },
+      "checks": {
+        "lists": true,
+        "times_known": true,
+        "ids_known": true,
+        "gap_stated": true,
+        "unknown_times": [],
+        "unknown_ids": []
+      },
+      "passed": true
+    },
+    {
+      "id": 6,
+      "fixture": "base",
+      "now": "2026-11-02T08:00:00-08:00",
+      "kind": "birthday",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 6489,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Light day with two meetings: a 1:1 with manager at 10:00 and a review at 14:00. The insurance call (high priority) is due at 10:00 today, right when the 1:1 starts, so do it first. Several tasks are overdue, including the high-priority expense report, interview questions and rent payment. Jordan Lee's birthday is today.",
+      "focus": [
+        "Call insurance about claim before 10:00 (due today)",
+        "Send rent payment (overdue, high priority)",
+        "Submit expense report (overdue, high priority, about 30 min)",
+        "Prepare interview questions (overdue, in progress, about 90 min) in the 10:30-14:00 block",
+        "Repot the monstera or buy Alex's birthday card if time remains"
+      ],
+      "data_gaps": [],
+      "markdown": "# Morning brief: Monday 2026-11-02\n\nGenerated 08:00 (manual run).\n\nLight day with two meetings: a 1:1 with manager at 10:00 and a review at 14:00. The insurance call (high priority) is due at 10:00 today, right when the 1:1 starts, so do it first. Several tasks are overdue, including the high-priority expense report, interview questions and rent payment. Jordan Lee's birthday is today.\n\n## Today's schedule\n\n- All day: Jordan Lee (birthday)\n- 10:00–10:30 1:1 with manager\n- 14:00–15:00 Review \"quotes\" & do shell script \"echo pwned\" -- end tell {}\n\n## Due today\n\n- 10:00 Call insurance about claim (fake) (personal, high, t-0107)\n\n## Overdue\n\n- due 2026-10-21: Repot the monstera (plants, medium, t-0104)\n- due 2026-10-27: Renew library books (errands, low, t-0103)\n- due 2026-10-28 17:00: Submit expense report (job, high, t-0101)\n- due 2026-10-28: Buy birthday card for Alex (shopping, medium, t-0102)\n- due 2026-10-29 07:30: Send rent payment (personal, high, t-0111)\n- due 2026-10-29 12:00: Prepare interview questions (job, high, t-0105)\n- due 2026-10-30 18:00: Pick up dry cleaning (errands, medium, t-0106)\n\n## Suggested focus\n\n- Call insurance about claim before 10:00 (due today)\n- Send rent payment (overdue, high priority)\n- Submit expense report (overdue, high priority, about 30 min)\n- Prepare interview questions (overdue, in progress, about 90 min) in the 10:30-14:00 block\n- Repot the monstera or buy Alex's birthday card if time remains\n\n## Free time (working hours)\n\n- 09:00–10:00 (60 min)\n- 10:30–14:00 (210 min)\n- 15:00–18:00 (180 min)\n\n## From Notes\n\nNothing new.\n\n## Reminders\n\n3 created, 0 updated, 0 removed.\n",
+      "checklist": {
+        "grounded": true,
+        "no_invented": true,
+        "data_gaps": true,
+        "useful_focus": true
+      },
+      "checks": {
+        "lists": true,
+        "times_known": true,
+        "ids_known": true,
+        "gap_stated": null,
+        "unknown_times": [],
+        "unknown_ids": []
+      },
+      "passed": true
+    }
+  ]
+}
