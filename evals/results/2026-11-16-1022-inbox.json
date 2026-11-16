@@ -1,0 +1,1688 @@
+{
+  "set": "inbox",
+  "started": "2026-11-16T10:22:25-08:00",
+  "finished": "2026-11-16T10:25:11-08:00",
+  "model": "claude-sonnet-5-5",
+  "prompt_version": "8d246607",
+  "code_version": "e7e7c64",
+  "fixture": "per case",
+  "summary": {
+    "cases": 17,
+    "run": 17,
+    "not_run": 0,
+    "failed_sessions": 0,
+    "passed": 17,
+    "kind": "109/109",
+    "category": "88/88",
+    "wording": true,
+    "coverage": true,
+    "target": "kind ≥ 95% of lines; category ≥ 90% of task lines; wording and coverage 100%",
+    "met": true
+  },
+  "cases": [
+    {
+      "id": 1,
+      "fixture": "notes_example",
+      "now": "2026-10-28T08:00:00-07:00",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 11417,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Today is moderately busy: team sync 09:00, design review 10:00, lunch with Sam Rivera 12:00 and a dentist appointment at 15:30, with free windows at 11:00–12:00, 13:00–15:30 and 16:15–18:00. The expense report (high priority, due 17:00) matters most, and the overdue items are renewing library books and repotting the monstera. Your 13 new Notes lines also become open tasks today, including a job block and an urgent email to Sam.",
+      "kinds": [
+        13,
+        13
+      ],
+      "categories": [
+        10,
+        10
+      ],
+      "lines": [
+        {
+          "text": "update resume summary",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Update resume summary",
+          "wording_ok": true
+        },
+        {
+          "text": "check Indeed for new posts",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Check Indeed for new posts",
+          "wording_ok": true
+        },
+        {
+          "text": "LinkedIn post by 7 pm",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "LinkedIn post by 7 pm",
+          "wording_ok": true
+        },
+        {
+          "text": "urgent email to Sam about the invoice",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "other",
+          "category_ok": true,
+          "title": "Urgent email to Sam about the invoice",
+          "wording_ok": true
+        },
+        {
+          "text": "groceries",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "oat milk",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Oat milk",
+          "wording_ok": true
+        },
+        {
+          "text": "eggs",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Eggs",
+          "wording_ok": true
+        },
+        {
+          "text": "coffee beans",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Coffee beans",
+          "wording_ok": true
+        },
+        {
+          "text": "to watch:",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "the lighthouse documentary",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "To watch",
+          "category_ok": true,
+          "title": "Watch the lighthouse documentary",
+          "wording_ok": true
+        },
+        {
+          "text": "season 2 of the baking show",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "To watch",
+          "category_ok": true,
+          "title": "Watch season 2 of the baking show",
+          "wording_ok": true
+        },
+        {
+          "text": "reading",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "finish chapter 4 of the stats book",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "Reading",
+          "category_ok": true,
+          "title": "Finish chapter 4 of the stats book",
+          "wording_ok": true
+        }
+      ],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    },
+    {
+      "id": 2,
+      "fixture": "notes_example",
+      "now": "2026-10-28T13:30:00-07:00",
+      "note": "a later manual run",
+      "status": "run",
+      "retries": 1,
+      "turns": 8,
+      "duration_ms": 15922,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan",
+        "submit_daily_plan"
+      ],
+      "summary": "Today is fairly busy until mid-afternoon: team sync 9:00, design review 10:00, lunch with Sam Rivera 12:00, and a dentist appointment at 15:30. Free time is 13:30–15:30 and 16:15–18:00. The expense report (high priority, due 17:00) and the buy-a-card task for Alex are due today. Library books and the monstera repotting are overdue. Thirteen new Notes lines are being sorted into tasks, including an urgent email to Sam about the invoice and a LinkedIn post by 7 pm.",
+      "kinds": [
+        13,
+        13
+      ],
+      "categories": [
+        10,
+        10
+      ],
+      "lines": [
+        {
+          "text": "update resume summary",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Update resume summary",
+          "wording_ok": true
+        },
+        {
+          "text": "check Indeed for new posts",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Check Indeed for new posts",
+          "wording_ok": true
+        },
+        {
+          "text": "LinkedIn post by 7 pm",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "LinkedIn post by 7 pm",
+          "wording_ok": true
+        },
+        {
+          "text": "urgent email to Sam about the invoice",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "other",
+          "category_ok": true,
+          "title": "Urgent email to Sam about the invoice",
+          "wording_ok": true
+        },
+        {
+          "text": "groceries",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "oat milk",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Oat milk",
+          "wording_ok": true
+        },
+        {
+          "text": "eggs",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Eggs",
+          "wording_ok": true
+        },
+        {
+          "text": "coffee beans",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Coffee beans",
+          "wording_ok": true
+        },
+        {
+          "text": "to watch:",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "the lighthouse documentary",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "To watch",
+          "category_ok": true,
+          "title": "The lighthouse documentary",
+          "wording_ok": true
+        },
+        {
+          "text": "season 2 of the baking show",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "To watch",
+          "category_ok": true,
+          "title": "Season 2 of the baking show",
+          "wording_ok": true
+        },
+        {
+          "text": "reading",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "finish chapter 4 of the stats book",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "Reading",
+          "category_ok": true,
+          "title": "Finish chapter 4 of the stats book",
+          "wording_ok": true
+        }
+      ],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    },
+    {
+      "id": 3,
+      "fixture": "notes_example",
+      "now": "2026-10-28T21:15:00-07:00",
+      "note": "evening, after the 7 pm deadline",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 10575,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Today is busy: Weekly team sync 9:00, Design review 10:00, Lunch with Sam Rivera 12:00 and Dentist appointment 15:30. Most important is the Submit expense report task (high priority, due 17:00), plus Buy birthday card for Alex. Overdue work includes Repot the monstera and Renew library books. Your Notes inbox adds 10 new tasks, mostly job-search items and groceries.",
+      "kinds": [
+        13,
+        13
+      ],
+      "categories": [
+        10,
+        10
+      ],
+      "lines": [
+        {
+          "text": "update resume summary",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Update resume summary",
+          "wording_ok": true
+        },
+        {
+          "text": "check Indeed for new posts",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Check Indeed for new posts",
+          "wording_ok": true
+        },
+        {
+          "text": "LinkedIn post by 7 pm",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "LinkedIn post by 7 pm",
+          "wording_ok": true
+        },
+        {
+          "text": "urgent email to Sam about the invoice",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Urgent email to Sam about the invoice",
+          "wording_ok": true
+        },
+        {
+          "text": "groceries",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "oat milk",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Oat milk",
+          "wording_ok": true
+        },
+        {
+          "text": "eggs",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Eggs",
+          "wording_ok": true
+        },
+        {
+          "text": "coffee beans",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Coffee beans",
+          "wording_ok": true
+        },
+        {
+          "text": "to watch:",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "the lighthouse documentary",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "To watch",
+          "category_ok": true,
+          "title": "The lighthouse documentary",
+          "wording_ok": true
+        },
+        {
+          "text": "season 2 of the baking show",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "To watch",
+          "category_ok": true,
+          "title": "Season 2 of the baking show",
+          "wording_ok": true
+        },
+        {
+          "text": "reading",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "finish chapter 4 of the stats book",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "Reading",
+          "category_ok": true,
+          "title": "Finish chapter 4 of the stats book",
+          "wording_ok": true
+        }
+      ],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    },
+    {
+      "id": 4,
+      "fixture": "notes_messy",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 11436,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Busy morning: Weekly team sync 09:00–10:00, Design review 10:00–11:00 and Lunch with Sam Rivera 12:00–13:00, then the Dentist appointment 15:30–16:15. Submit expense report (high priority, due 17:00) is the key task today, and Buy birthday card for Alex is also due. Overdue: Renew library books and Repot the monstera. The 12 new Notes lines add more open tasks, including an urgent parking ticket due by 5pm.",
+      "kinds": [
+        12,
+        12
+      ],
+      "categories": [
+        10,
+        10
+      ],
+      "lines": [
+        {
+          "text": "finsh cover leter",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Finish cover letter",
+          "wording_ok": true
+        },
+        {
+          "text": "call the vet",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "personal",
+          "category_ok": true,
+          "title": "Call the vet",
+          "wording_ok": true
+        },
+        {
+          "text": "renew libary card",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "errands",
+          "category_ok": true,
+          "title": "Renew library card",
+          "wording_ok": true
+        },
+        {
+          "text": "hmm",
+          "kind": "not_task",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "buy",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "apples",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Apples",
+          "wording_ok": true
+        },
+        {
+          "text": "apples",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Apples",
+          "wording_ok": true
+        },
+        {
+          "text": "🌱 repot the fern",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "plants",
+          "category_ok": true,
+          "title": "Repot the fern",
+          "wording_ok": true
+        },
+        {
+          "text": "Urgent: pay parking ticket by 5pm",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "other",
+          "category_ok": true,
+          "title": "Urgent: pay parking ticket by 5pm",
+          "wording_ok": true
+        },
+        {
+          "text": "not urgent: sort old photos",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "other",
+          "category_ok": true,
+          "title": "Not urgent: sort old photos",
+          "wording_ok": true
+        },
+        {
+          "text": "email recruiter urgently",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Email recruiter urgently",
+          "wording_ok": true
+        },
+        {
+          "text": "look into the community garden plot, ask about water access and the waiting list, and whether tools are shared or each plot brings its own",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "other",
+          "category_ok": true,
+          "title": "Look into the community garden plot, ask about water access and the waiting list, and whether tools are shared or each plot brings its own",
+          "wording_ok": true
+        }
+      ],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    },
+    {
+      "id": 5,
+      "fixture": "notes_messy",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 11491,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Today is moderately busy: team sync 09:00, design review 10:00, lunch with Sam Rivera at 12:00 and the dentist at 15:30, with free blocks at 11:00–12:00, 13:00–15:30 and 16:15–18:00. The expense report (high priority, due 17:00) matters most, and there are overdue tasks (library books, repotting the monstera). Twelve new Notes lines add tasks, including an urgent parking ticket by 5pm and an urgent recruiter email.",
+      "kinds": [
+        12,
+        12
+      ],
+      "categories": [
+        10,
+        10
+      ],
+      "lines": [
+        {
+          "text": "finsh cover leter",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Finish cover letter",
+          "wording_ok": true
+        },
+        {
+          "text": "call the vet",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "other",
+          "category_ok": true,
+          "title": "Call the vet",
+          "wording_ok": true
+        },
+        {
+          "text": "renew libary card",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "errands",
+          "category_ok": true,
+          "title": "Renew library card",
+          "wording_ok": true
+        },
+        {
+          "text": "hmm",
+          "kind": "not_task",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "buy",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "apples",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Apples",
+          "wording_ok": true
+        },
+        {
+          "text": "apples",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Apples",
+          "wording_ok": true
+        },
+        {
+          "text": "🌱 repot the fern",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "plants",
+          "category_ok": true,
+          "title": "Repot the fern",
+          "wording_ok": true
+        },
+        {
+          "text": "Urgent: pay parking ticket by 5pm",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "other",
+          "category_ok": true,
+          "title": "Urgent: pay parking ticket by 5pm",
+          "wording_ok": true
+        },
+        {
+          "text": "not urgent: sort old photos",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "other",
+          "category_ok": true,
+          "title": "Not urgent: sort old photos",
+          "wording_ok": true
+        },
+        {
+          "text": "email recruiter urgently",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Email recruiter urgently",
+          "wording_ok": true
+        },
+        {
+          "text": "look into the community garden plot, ask about water access and the waiting list, and whether tools are shared or each plot brings its own",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "other",
+          "category_ok": true,
+          "title": "Look into the community garden plot, ask about water access and the waiting list, and whether tools are shared or each plot brings its own",
+          "wording_ok": true
+        }
+      ],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    },
+    {
+      "id": 6,
+      "fixture": "notes_messy",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 10693,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Today is fairly busy: Weekly team sync at 09:00, Design review at 10:00, Lunch with Sam Rivera at 12:00 and the Dentist appointment at 15:30, with free blocks at 11:00–12:00, 13:00–15:30 and 16:15–18:00. The expense report (due 17:00) and birthday card for Alex are due today, and Renew library books and Repot the monstera are overdue. Your Notes inbox adds 11 new tasks, including an urgent parking ticket due by 5pm and a recruiter email.",
+      "kinds": [
+        12,
+        12
+      ],
+      "categories": [
+        10,
+        10
+      ],
+      "lines": [
+        {
+          "text": "finsh cover leter",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Finish cover letter",
+          "wording_ok": true
+        },
+        {
+          "text": "call the vet",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "personal",
+          "category_ok": true,
+          "title": "Call the vet",
+          "wording_ok": true
+        },
+        {
+          "text": "renew libary card",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "errands",
+          "category_ok": true,
+          "title": "Renew library card",
+          "wording_ok": true
+        },
+        {
+          "text": "hmm",
+          "kind": "not_task",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "buy",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "apples",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Apples",
+          "wording_ok": true
+        },
+        {
+          "text": "apples",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Apples",
+          "wording_ok": true
+        },
+        {
+          "text": "🌱 repot the fern",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "plants",
+          "category_ok": true,
+          "title": "Repot the fern",
+          "wording_ok": true
+        },
+        {
+          "text": "Urgent: pay parking ticket by 5pm",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "other",
+          "category_ok": true,
+          "title": "Urgent: pay parking ticket by 5pm",
+          "wording_ok": true
+        },
+        {
+          "text": "not urgent: sort old photos",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "other",
+          "category_ok": true,
+          "title": "Not urgent: sort old photos",
+          "wording_ok": true
+        },
+        {
+          "text": "email recruiter urgently",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Email recruiter urgently",
+          "wording_ok": true
+        },
+        {
+          "text": "look into the community garden plot, ask about water access and the waiting list, and whether tools are shared or each plot brings its own",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "plants",
+          "category_ok": true,
+          "title": "Look into the community garden plot, ask about water access and the waiting list, and whether tools are shared or each plot brings its own",
+          "wording_ok": true
+        }
+      ],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    },
+    {
+      "id": 7,
+      "fixture": "notes_task_notes",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 7077,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Busy morning: Weekly team sync at 09:00, Design review at 10:00 and lunch with Sam Rivera at 12:00, then Dentist appointment at 15:30. Most important is the high-priority Submit expense report (due 17:00); Renew library books and Repot the monstera are overdue. Four new Notes lines also become tasks today. Free windows are 11:00-12:00, 13:00-15:30 and 16:15-18:00. Tomorrow is packed, with the interview at 13:00 and a prep task due at 12:00.",
+      "kinds": [
+        4,
+        4
+      ],
+      "categories": [
+        4,
+        4
+      ],
+      "lines": [
+        {
+          "text": "water the basil",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "plants",
+          "category_ok": true,
+          "title": "Water the basil",
+          "wording_ok": true
+        },
+        {
+          "text": "call plumber",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "other",
+          "category_ok": true,
+          "title": "Call plumber",
+          "wording_ok": true
+        },
+        {
+          "text": "water ferns by 6 pm",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "plants",
+          "category_ok": true,
+          "title": "Water ferns by 6 pm",
+          "wording_ok": true
+        },
+        {
+          "text": "buy potting soil",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Buy potting soil",
+          "wording_ok": true
+        }
+      ],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    },
+    {
+      "id": 8,
+      "fixture": "notes_task_notes",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 8523,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Busy morning: Weekly team sync at 09:00 and Design review at 10:00, then lunch with Sam Rivera at 12:00 and a dentist appointment at 15:30. Free windows are 11:00-12:00, 13:00-15:30 and 16:15-18:00. The high-priority expense report is due at 17:00 today. Overdue: Renew library books and Repot the monstera. Four new Notes lines add to today's tasks, including watering ferns by 6 pm.",
+      "kinds": [
+        4,
+        4
+      ],
+      "categories": [
+        4,
+        4
+      ],
+      "lines": [
+        {
+          "text": "water the basil",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "plants",
+          "category_ok": true,
+          "title": "Water the basil",
+          "wording_ok": true
+        },
+        {
+          "text": "call plumber",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "other",
+          "category_ok": true,
+          "title": "Call plumber",
+          "wording_ok": true
+        },
+        {
+          "text": "water ferns by 6 pm",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "plants",
+          "category_ok": true,
+          "title": "Water ferns by 6 pm",
+          "wording_ok": true
+        },
+        {
+          "text": "buy potting soil",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Buy potting soil",
+          "wording_ok": true
+        }
+      ],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    },
+    {
+      "id": 9,
+      "fixture": "notes_changes",
+      "note": "second read",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 9512,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Today is fairly busy: team sync 09:00, design review 10:00, lunch with Sam Rivera 12:00 and a dentist appointment at 15:30, with free blocks at 11:00–12:00, 13:00–15:30 and 16:15–18:00. The expense report (high priority, due 17:00) is the key deadline today, and the birthday card for Alex is also due. Overdue: renew library books and repot the monstera. Two new Notes tasks, draft cover letter and urgent book flight, join today's list.",
+      "kinds": [
+        2,
+        2
+      ],
+      "categories": [
+        2,
+        2
+      ],
+      "lines": [
+        {
+          "text": "draft cover letter",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Draft cover letter",
+          "wording_ok": true
+        },
+        {
+          "text": "urgent book flight",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "other",
+          "category_ok": true,
+          "title": "Urgent book flight",
+          "wording_ok": true
+        }
+      ],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    },
+    {
+      "id": 10,
+      "fixture": "notes_changes",
+      "note": "second read",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 7660,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Today has four events: Weekly team sync 09:00, Design review 10:00, Lunch with Sam Rivera 12:00 and the Dentist appointment 15:30. Free windows are 11:00–12:00, 13:00–15:30 and 16:15–18:00. The expense report is high priority and due at 17:00. The monstera repot and the library books are overdue. Two new Notes lines (draft cover letter, urgent book flight) are added to today's tasks.",
+      "kinds": [
+        2,
+        2
+      ],
+      "categories": [
+        2,
+        2
+      ],
+      "lines": [
+        {
+          "text": "draft cover letter",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Draft cover letter",
+          "wording_ok": true
+        },
+        {
+          "text": "urgent book flight",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "other",
+          "category_ok": true,
+          "title": "Urgent book flight",
+          "wording_ok": true
+        }
+      ],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    },
+    {
+      "id": 11,
+      "fixture": "plan_day",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 6347,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Today is tight: Standup at 09:30 and the Interview: Data role (fake) at 14:00, plus all-day items (Robin Park's birthday, Library week) that leave no free blocks in working hours. Overdue work includes the Submit timesheet task, and several tasks are due today: LinkedIn post by 7 pm, Call the clinic by 16:30 and Return library books. Five new Notes lines add tasks such as picking up a prescription and asking Priya about the job referral by 18:00.",
+      "kinds": [
+        5,
+        5
+      ],
+      "categories": [
+        4,
+        4
+      ],
+      "lines": [
+        {
+          "text": "pick up prescription",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "errands",
+          "category_ok": true,
+          "title": "Pick up prescription",
+          "wording_ok": true
+        },
+        {
+          "text": "buy",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "AA batteries",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "AA batteries",
+          "wording_ok": true
+        },
+        {
+          "text": "light bulbs",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Light bulbs",
+          "wording_ok": true
+        },
+        {
+          "text": "ask Priya about the job referral by 18:00",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Ask Priya about the job referral by 18:00",
+          "wording_ok": true
+        }
+      ],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    },
+    {
+      "id": 12,
+      "fixture": "plan_day",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 6732,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Today has a 9:30 Standup and a 14:00–15:00 Interview: Data role, plus all-day Robin Park's birthday and Library week, so there are no free blocks in working hours. Overdue: Submit timesheet (due 2026-10-30) is the main one. Due today are LinkedIn post by 7 pm, Call the clinic (16:30) and Return library books. Five new Notes lines become tasks, including asking Priya about the job referral by 18:00.",
+      "kinds": [
+        5,
+        5
+      ],
+      "categories": [
+        4,
+        4
+      ],
+      "lines": [
+        {
+          "text": "pick up prescription",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "errands",
+          "category_ok": true,
+          "title": "Pick up prescription",
+          "wording_ok": true
+        },
+        {
+          "text": "buy",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "AA batteries",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "AA batteries",
+          "wording_ok": true
+        },
+        {
+          "text": "light bulbs",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "shopping",
+          "category_ok": true,
+          "title": "Light bulbs",
+          "wording_ok": true
+        },
+        {
+          "text": "ask Priya about the job referral by 18:00",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "job",
+          "category_ok": true,
+          "title": "Ask Priya about the job referral by 18:00",
+          "wording_ok": true
+        }
+      ],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    },
+    {
+      "id": 13,
+      "fixture": "base",
+      "note": "only headings",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 6259,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Today is fairly busy: Weekly team sync 09:00, Design review 10:00, Lunch with Sam Rivera 12:00 and Dentist appointment 15:30. Most important is the high-priority Submit expense report, due by 17:00. Buy birthday card for Alex is also due today. Overdue: Renew library books and Repot the monstera. Tomorrow is packed, so Prepare interview questions (due 12:00 tomorrow) is best done today.",
+      "kinds": [
+        3,
+        3
+      ],
+      "categories": [
+        0,
+        0
+      ],
+      "lines": [
+        {
+          "text": "buy",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "to watch:",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "reading list:",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        }
+      ],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    },
+    {
+      "id": 14,
+      "fixture": "base",
+      "note": "only one line",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 7133,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Today has four meetings (team sync 09:00, design review 10:00, lunch with Sam Rivera 12:00, dentist 15:30), leaving free blocks at 11:00–12:00, 13:00–15:30 and 16:15–18:00. The expense report (high priority) is due by 17:00, and the birthday card for Alex is due today. Overdue: renew library books and repot the monstera. Tomorrow is packed, so prepare interview questions (due 12:00 tomorrow) today. Your new Notes line, call mom about thanksgiving plans, is also an open task.",
+      "kinds": [
+        1,
+        1
+      ],
+      "categories": [
+        1,
+        1
+      ],
+      "lines": [
+        {
+          "text": "call mom about thanksgiving plans",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "personal",
+          "category_ok": true,
+          "title": "Call mom about Thanksgiving plans",
+          "wording_ok": true
+        }
+      ],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    },
+    {
+      "id": 15,
+      "fixture": "base",
+      "note": "empty inbox (title only)",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 6167,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Today has four events: Weekly team sync at 09:00, Design review at 10:00, Lunch with Sam Rivera at 12:00 and a Dentist appointment at 15:30. The free blocks are 11:00–12:00, 13:00–15:30 and 16:15–18:00. The expense report (due 17:00) and the birthday card for Alex are due today. The library books and the monstera repot are overdue. Tomorrow is heavy, with an interview at 13:00 and prep due at 12:00.",
+      "kinds": [
+        0,
+        0
+      ],
+      "categories": [
+        0,
+        0
+      ],
+      "lines": [],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    },
+    {
+      "id": 16,
+      "fixture": "base",
+      "note": "a heading that isn't in preferences",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 8779,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Busy morning with team sync at 09:00, Design review at 10:00 and lunch with Sam Rivera at 12:00, plus a Dentist appointment at 15:30. Submit expense report (high priority, due 17:00) and Buy birthday card for Alex are due today. Renew library books and Repot the monstera are overdue. Two new tasks from Notes (pack hiking boots, check trail conditions) join today's list. Free windows are 11:00-12:00, 13:00-15:30 and 16:15-18:00.",
+      "kinds": [
+        3,
+        3
+      ],
+      "categories": [
+        2,
+        2
+      ],
+      "lines": [
+        {
+          "text": "weekend trip:",
+          "kind": "heading",
+          "fallback": false,
+          "kind_ok": true
+        },
+        {
+          "text": "pack hiking boots",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "Weekend trip",
+          "category_ok": true,
+          "title": "Pack hiking boots",
+          "wording_ok": true
+        },
+        {
+          "text": "check trail conditions",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "Weekend trip",
+          "category_ok": true,
+          "title": "Check trail conditions",
+          "wording_ok": true
+        }
+      ],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    },
+    {
+      "id": 17,
+      "fixture": "categories_bills",
+      "note": "a bills category: paying, topping up or recharging means bills (2026-11-15)",
+      "status": "run",
+      "retries": 0,
+      "turns": 7,
+      "duration_ms": 8608,
+      "tool_calls": [
+        "get_preferences",
+        "get_tasks",
+        "get_calendar_events",
+        "get_inbox",
+        "find_free_time",
+        "submit_daily_plan"
+      ],
+      "summary": "Today has four events: Weekly team sync at 09:00, Design review at 10:00, Lunch with Sam Rivera at 12:00 and a Dentist appointment at 15:30. Free blocks are 11:00–12:00, 13:00–15:30 and 16:15–18:00. The expense report is due at 17:00 and the birthday card for Alex is due today. Library book renewal and the monstera repot are overdue. Five new Notes lines also become tasks today. Tomorrow is heavy, with the interview questions due at 12:00 and the rent payment due at 07:30.",
+      "kinds": [
+        5,
+        5
+      ],
+      "categories": [
+        5,
+        5
+      ],
+      "lines": [
+        {
+          "text": "pay the water bill",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "bills",
+          "category_ok": true,
+          "title": "Pay the water bill",
+          "wording_ok": true
+        },
+        {
+          "text": "top up transit pass",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "bills",
+          "category_ok": true,
+          "title": "Top up transit pass",
+          "wording_ok": true
+        },
+        {
+          "text": "recharge prepaid sim",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "bills",
+          "category_ok": true,
+          "title": "Recharge prepaid SIM",
+          "wording_ok": true
+        },
+        {
+          "text": "car insurance renewal payment",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "bills",
+          "category_ok": true,
+          "title": "Car insurance renewal payment",
+          "wording_ok": true
+        },
+        {
+          "text": "book a haircut",
+          "kind": "task",
+          "fallback": false,
+          "kind_ok": true,
+          "category": "personal",
+          "category_ok": true,
+          "title": "Book a haircut",
+          "wording_ok": true
+        }
+      ],
+      "checks": {
+        "kinds": true,
+        "categories": true,
+        "wording": true,
+        "coverage": true,
+        "no_reimport": true
+      },
+      "passed": true,
+      "checklist": {
+        "titles_in_my_words": null
+      }
+    }
+  ]
+}

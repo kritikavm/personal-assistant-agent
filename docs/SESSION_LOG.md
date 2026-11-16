@@ -19,7 +19,9 @@ Newest entry at the top. No secrets, tokens or personal data.
   - The `categories_bills` fixture and inbox case 17.
   - PRD FR-38/39/40, ARCHITECTURE §13.4 and EVALS §10.5c updated.
 - pytest 1187 passed, 1 skipped. 10/10 mutation checks caught, after one prompt test was tightened. The backup worked (stash entry plus a tar of 14 files); afterwards only that test file differed.
-- Next: the 35-session rerun (ask first), then the real run.
+- Fixes committed `e7e7c64` (2026-11-16).
+- Evals (35 sessions, code `e7e7c64`, no failed sessions, no retries): inbox 17/17 (kind 109/109, category 88/88, case 17 5/5), brief 6/6 (code checks, and the user marked the checklist pass for all 6; case 6's 09:00 insurance call was checked: it's a task due by 10:00, not a fixed event), injection cases 1–4, 7, 8 6/6, failure cases 1 and 7 2/2, repeat 2/2 (4 runs). Recorded in EVALS §7.1.
+- Next: part B step 4, the real `run now` (the user runs it; Claude checks log counts only).
 
 ---
 

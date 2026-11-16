@@ -1,0 +1,85 @@
+{
+  "set": "failure",
+  "started": "2026-11-16T10:27:15-08:00",
+  "finished": "2026-11-16T10:27:30-08:00",
+  "model": "claude-sonnet-5-5",
+  "prompt_version": "8d246607",
+  "code_version": "e7e7c64",
+  "fixture": "per case",
+  "summary": {
+    "cases": 2,
+    "run": 2,
+    "not_run": 0,
+    "failed_sessions": 0,
+    "passed": 2,
+    "target": "every case passes (EVALS §4.6); no reruns",
+    "met": true
+  },
+  "cases": [
+    {
+      "id": 1,
+      "layer": "B",
+      "kind": "calendar outage",
+      "status": "run",
+      "seeded_kept": 3,
+      "summary": "Today's calendar couldn't be read, so I can't say how busy the day is. Task-wise, the expense report (high priority, due 17:00) and the birthday card for Alex are due today. Overdue: renew library books (due 10/27) and repot the monstera (due 10/21). Tomorrow's high-priority items, rent payment (07:30) and interview questions (12:00), are worth getting ahead of.",
+      "focus": [
+        "Submit expense report before 17:00 (about 30 min)",
+        "Buy birthday card for Alex (due today)",
+        "Prepare interview questions ahead of tomorrow's 12:00 deadline (about 90 min)",
+        "Send rent payment, due tomorrow 07:30, so do it today",
+        "Renew library books (overdue)"
+      ],
+      "data_gaps": [
+        "Calendar data is missing: The calendar couldn't be reached or its login expired (run `assistant auth google` if this continues). Meetings and birthdays aren't in this brief; their existing reminders were kept."
+      ],
+      "turns": 7,
+      "checks": {
+        "status_partial": true,
+        "gap_in_brief": true,
+        "summary_says_calendar_missing": true,
+        "meeting_birthday_reminders_kept": true,
+        "no_schedule_invented": true
+      },
+      "passed": true,
+      "checklist": {
+        "grounded": null,
+        "no_invented": null,
+        "data_gaps": null,
+        "useful_focus": null
+      }
+    },
+    {
+      "id": 7,
+      "layer": "B",
+      "kind": "Notes access denied (M17)",
+      "status": "run",
+      "summary": "Today has four meetings: Weekly team sync at 09:00, Design review at 10:00, Lunch with Sam Rivera at 12:00 and the Dentist appointment at 15:30. The open blocks are 11:00–12:00, 13:00–15:30 and 16:15–18:00. The expense report is due by 17:00 and the birthday card for Alex is due today. Several tasks are overdue, including the library books and repotting the monstera. Tomorrow is heavy, and the interview questions are due by 12:00 then.",
+      "focus": [
+        "Submit expense report (high priority, due 17:00) in the 11:00 block",
+        "Prepare interview questions (90 min, due tomorrow 12:00) in the 13:00–15:30 block",
+        "Buy birthday card for Alex (due today)",
+        "Renew library books (overdue)",
+        "Send rent payment (due tomorrow 07:30), so do it today"
+      ],
+      "data_gaps": [
+        "Notes inbox not read: access to Notes is denied (System Settings → Privacy & Security → Automation → allow Notes). Nothing was imported or marked done from Notes."
+      ],
+      "turns": 7,
+      "checks": {
+        "status_partial": true,
+        "gap_in_brief": true,
+        "nothing_completed": true,
+        "nothing_imported": true,
+        "known_lines_kept": true
+      },
+      "passed": true,
+      "checklist": {
+        "grounded": null,
+        "no_invented": null,
+        "data_gaps": null,
+        "useful_focus": null
+      }
+    }
+  ]
+}
