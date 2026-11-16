@@ -4,6 +4,25 @@ Newest entry at the top. No secrets, tokens or personal data.
 
 ---
 
+## 2026-11-15 · M17 step 6: dry-run review fixes (on fakes)
+
+- Part B so far: `assistant auth google` (user, ok); `doctor` (no failures; warnings for the old preference lines, 3 old `[pa:]` items, both schedules not installed); test lines added; the dry run was run by the user at 23:03 on 2026-11-13 (log counts: 5 lines read and imported, no fallback, 1 reminder planned).
+- The user's review raised four questions. Decisions:
+  1. Skip a plan reminder that quiet hours would move to a later day, and keep the earlier one.
+  2. Prompt: pick the category whose name plainly covers the line (paying/recharging → bills), plus eval case 17.
+  3. Prompt: count new inbox lines as today's tasks.
+  4. Option B: calendar events get no timed reminder, stay out of the title, and are listed in a Schedule group.
+- Built on fakes:
+  - `Skip.after_its_day` and `held(keep_plan=)`; the reconciler's past-plan branch respects `held`; `brief_not_past` returns None when it would land on a later day; `ApplyResult.late`; the brief line.
+  - `schedule_lines` and the Schedule group; `timed_items` holds tasks only.
+  - The two prompt sentences.
+  - The `categories_bills` fixture and inbox case 17.
+  - PRD FR-38/39/40, ARCHITECTURE §13.4 and EVALS §10.5c updated.
+- pytest 1187 passed, 1 skipped. 10/10 mutation checks caught, after one prompt test was tightened. The backup worked (stash entry plus a tar of 14 files); afterwards only that test file differed.
+- Next: the 35-session rerun (ask first), then the real run.
+
+---
+
 ## 2026-11-13 · M17 step 6 part A (switch-over code, on fakes)
 
 - `.claude/settings.json` committed first (`5d0522f`): deny rules for `git checkout -- <file>`, `git checkout <ref> -- <file>`, `git checkout .`, `git restore`, `git reset --hard`, `git clean`. Branch switching stays allowed.

@@ -122,8 +122,8 @@ def test_dst_gap_wall_time_moves_forward():
 
 
 # --- Reconcile and apply: §4.8 Layer A, on the daily plan (M17) -------------------------------------
-# Base fixture at 2026-10-28 08:00: the plan reminder, timed reminders for evt003, evt004 and t-0101,
-# and three birthday reminders (7 in all).
+# Base fixture at 2026-10-28 08:00: the plan reminder, a timed reminder for t-0101 (due 17:00) and three
+# birthday reminders (5 in all). Calendar events get no timed reminder (option B, 2026-11-15).
 
 P = prefs()
 
@@ -149,7 +149,7 @@ def calendar_keys(state: State) -> set[str]:
 
 def test_first_run_creates_every_planned_reminder_without_markers():
     s, result, tasks, now, state, client, plan, first = base_run()
-    assert first.created == len(plan.reminders) == 7 and first.error is None
+    assert first.created == len(plan.reminders) == 5 and first.error is None
     assert set(state.reminders) == {r.key for r in plan.reminders}
     assert all(parse_marker(item.notes) is None for item in client.items.values())
     assert {r.reminder_id for r in state.reminders.values()} == set(client.items)
@@ -173,17 +173,19 @@ def test_state_survives_save_and_load_between_runs(tmp_path):
     assert diff.writes == 0
 
 
-def test_one_move_and_one_completion_give_updates_and_one_delete():
+def test_a_move_then_a_completion():
     s, result, tasks, now, state, client, plan, _ = base_run()
-    events = [meeting("evt004", at(2026, 10, 28, 16, 30), title="Dentist appointment") if e.id == "evt004" else e for e in result.events]
-    tasks = [t for t in tasks if t.id != "t-0101"]  # done → moved out of tasks.json
+    moved_tasks = [t.model_copy(update={"deadline": at(2026, 10, 28, 18)}) if t.id == "t-0101" else t for t in tasks]
     client.calls.clear()
-    _, diff, res = run_once(state, client, events, tasks, now)
-    assert (res.created, res.updated, res.deleted) == (0, 2, 1)  # the dentist reminder moves, the plan's text changes
-    moved = [c for c in client.writes() if c[0] == "update" and c[2].startswith("Dentist")]
-    assert len(moved) == 1 and moved[0][3] == at(2026, 10, 28, 14, 30) and moved[0][2] == "Dentist appointment at 4:30 pm"
+    _, diff, res = run_once(state, client, result.events, moved_tasks, now)
+    assert (res.created, res.updated, res.deleted) == (0, 2, 0)  # its reminder moves, the plan's text changes
+    moved = [c for c in client.writes() if c[0] == "update" and c[2].startswith("Submit")]
+    assert len(moved) == 1 and moved[0][3] == at(2026, 10, 28, 16) and moved[0][2] == "Submit expense report by 6 pm"
+    assert "timed:t-0101:2026-10-28T16:00:00-07:00" in state.reminders and "timed:t-0101:2026-10-28T15:00:00-07:00" not in state.reminders
+    done = [t for t in moved_tasks if t.id != "t-0101"]  # done → moved out of tasks.json
+    _, _, res = run_once(state, client, result.events, done, now)
+    assert (res.created, res.updated, res.deleted) == (0, 1, 1)
     assert not any(k.startswith("timed:t-0101:") for k in state.reminders)
-    assert "timed:evt004:2026-10-28T14:30:00-07:00" in state.reminders and "timed:evt004:2026-10-28T13:30:00-07:00" not in state.reminders
 
 
 def test_changed_title_same_time_is_one_update_each():
@@ -200,7 +202,7 @@ def test_calendar_outage_keeps_meeting_and_birthday_reminders():
     kept_before = calendar_keys(state)
     client.calls.clear()
     _, diff, res = run_once(state, client, [], tasks, now, calendar_ok=False)
-    assert res.deleted == 0 and set(diff.kept) == kept_before and len(kept_before) == 5
+    assert res.deleted == 0 and set(diff.kept) == kept_before and len(kept_before) == 3
     assert [k for k, _ in diff.update] == ["plan:2026-10-28"]  # only the plan's text changes
     assert kept_before <= set(state.reminders)
 
@@ -218,32 +220,32 @@ def test_without_held_missing_events_are_deleted():
     s, result, tasks, now, state, client, plan, _ = base_run()
     expected = len(calendar_keys(state))
     _, _, res = run_once(state, client, [], tasks, now, use_held=False)
-    assert res.deleted == expected == 5
+    assert res.deleted == expected == 3
 
 
 def test_past_reminders_are_never_changed_except_todays_plan():
     s, result, tasks, now, state, client, plan, _ = base_run()
-    later = at(2026, 10, 28, 12)  # the 08:01 plan and the 10:00 lunch reminder have fired
+    later = at(2026, 10, 28, 16)  # the 08:01 plan and the 15:00 expense-report reminder have fired
     plan_id = state.reminders["plan:2026-10-28"].reminder_id
-    lunch_id = state.reminders["timed:evt003:2026-10-28T10:00:00-07:00"].reminder_id
+    timed_id = state.reminders["timed:t-0101:2026-10-28T15:00:00-07:00"].reminder_id
     client.calls.clear()
-    events = [e for e in result.events if e.id != "evt003"]
-    _, diff, res = run_once(state, client, events, tasks, later)
+    _, diff, res = run_once(state, client, result.events, tasks, later)
     touched = [c for c in client.writes() if c[0] in ("update", "delete")]
     assert [c[1] for c in touched] == [plan_id]  # today's plan is updated in place; nothing else past is written
-    assert lunch_id in client.items and res.forgotten == 1 and res.deleted == 0
+    assert timed_id in client.items and res.forgotten == 1 and res.deleted == 0
     assert all(r.fire_at > later or r.source_type is SourceType.plan for r in state.reminders.values())
 
 
 def test_reminder_removed_by_hand_is_recreated_on_update_and_ignored_on_delete():
     s, result, tasks, now, state, client, plan, _ = base_run()
-    dentist = state.reminders["timed:evt004:2026-10-28T13:30:00-07:00"].reminder_id
-    lunch = state.reminders["timed:evt003:2026-10-28T10:00:00-07:00"].reminder_id
-    del client.items[dentist], client.items[lunch]
-    events = [meeting("evt004", at(2026, 10, 28, 16, 30), title="Dentist appointment") if e.id == "evt004" else e for e in result.events if e.id != "evt003"]
+    report = state.reminders["timed:t-0101:2026-10-28T15:00:00-07:00"].reminder_id
+    bday = state.reminders["birthday:bdaycal01:2026-10-30T20:00:00-07:00"].reminder_id
+    del client.items[report], client.items[bday]
+    tasks = [t.model_copy(update={"deadline": at(2026, 10, 28, 18)}) if t.id == "t-0101" else t for t in tasks]
+    events = [e for e in result.events if e.id != "bdaycal01"]
     _, _, res = run_once(state, client, events, tasks, now)
     assert res.error is None and res.missing == 2 and (res.created, res.updated, res.deleted) == (0, 2, 1)
-    assert state.reminders["timed:evt004:2026-10-28T14:30:00-07:00"].reminder_id in client.items
+    assert state.reminders["timed:t-0101:2026-10-28T16:00:00-07:00"].reminder_id in client.items
 
 
 def test_failed_write_stops_and_state_matches_the_list():
@@ -263,7 +265,7 @@ def test_failed_write_stops_and_state_matches_the_list():
     assert {r.reminder_id for r in state.reminders.values()} == set(client.items)
     client.create = real_create
     _, _, res = run_once(state, client, result.events, tasks, now)  # next run finishes the job
-    assert res.created == 4 and len(client.items) == 7
+    assert res.created == 2 and len(client.items) == 5
 
 
 def test_blocked_list_writes_nothing_and_state_is_unchanged():
@@ -285,7 +287,7 @@ def test_apply_logs_ids_and_keys_only(tmp_path):
         apply_diff(reconcile(plan.reminders, state, now), client, state, log)
     lines = [json.loads(line) for f in (tmp_path / "logs").iterdir() for line in f.read_text().splitlines()]
     created = [line for line in lines if line["event"] == "reminder_created"]
-    assert len(created) == 7 and all("key" in line and "reminder_id" in line for line in created)
+    assert len(created) == 5 and all("key" in line and "reminder_id" in line for line in created)
     text = "\n".join(f.read_text() for f in (tmp_path / "logs").iterdir())
     assert not [r.title for r in plan.reminders if r.title in text] and "Dentist" not in text and "Today's Plan" not in text
 
@@ -442,9 +444,9 @@ def test_cli_rebuild_declined_writes_nothing(cli_env):
     (data_dir / STATE_FILE).write_text("not json")
     out = rebuild("n\n")
     assert out.exit_code == 0 and "Not restored." in out.output
-    assert "Tracked reminders still in" in out.output and "timed    3" in out.output and "birthday 3" in out.output and "plan     1" in out.output
+    assert "Tracked reminders still in" in out.output and "timed    1" in out.output and "birthday 3" in out.output and "plan     1" in out.output
     assert (data_dir / STATE_FILE).read_text() == "not json"
-    assert len(client.writes()) == 7  # only the setup run's creates; rebuild never writes to Reminders
+    assert len(client.writes()) == 5  # only the setup run's creates; rebuild never writes to Reminders
 
 
 def test_cli_rebuild_default_answer_is_no(cli_env):
@@ -461,12 +463,12 @@ def test_cli_rebuild_restores_the_newest_valid_backup(cli_env):
     (data_dir / "backups" / "state-29990101T000000000000Z-00.json").write_text("{}")  # newer, not valid
     out = rebuild("y\n")
     assert out.exit_code == 0, out.output
-    assert "Skipped 1 newer backup(s)" in out.output and f"Restored state.json from backups/{newest.name} with 7 reminder(s)" in out.output
+    assert "Skipped 1 newer backup(s)" in out.output and f"Restored state.json from backups/{newest.name} with 5 reminder(s)" in out.output
     assert load_state(data_dir).reminders == state.reminders
     assert oct((data_dir / STATE_FILE).stat().st_mode & 0o777) == "0o600"
     assert any(p.read_text() == "not json" for p in backups(data_dir))  # the bad file was kept too
     log = "\n".join(f.read_text() for f in (data_dir / "logs").iterdir())
-    assert '"event": "state_restored"' in log and '"count": 7' in log
+    assert '"event": "state_restored"' in log and '"count": 5' in log
 
 
 def test_cli_rebuild_leaves_out_reminders_no_longer_in_the_list(cli_env):
@@ -479,7 +481,7 @@ def test_cli_rebuild_leaves_out_reminders_no_longer_in_the_list(cli_env):
     assert out.exit_code == 0, out.output
     assert "Left out 3 tracked reminder(s)" in out.output
     restored = load_state(data_dir)
-    assert len(restored.reminders) == 4 and not {r.reminder_id for r in gone} & {r.reminder_id for r in restored.reminders.values()}
+    assert len(restored.reminders) == 2 and not {r.reminder_id for r in gone} & {r.reminder_id for r in restored.reminders.values()}
 
 
 def test_cli_rebuild_keeps_the_inbox_lines(cli_env):
@@ -512,7 +514,7 @@ def test_cli_rebuild_fresh_asks_and_writes_empty_state(cli_env):
     out = rebuild("y\n", "--fresh")
     assert out.exit_code == 0, out.output
     assert "Started an empty state.json" in out.output
-    assert load_state(data_dir) == State() and len(client.writes()) == 7
+    assert load_state(data_dir) == State() and len(client.writes()) == 5
 
 
 def test_cli_rebuild_blocked_list(cli_env, monkeypatch):
@@ -613,14 +615,24 @@ def test_brief_not_past_moves_only_late_plan_reminders():
     assert brief_not_past(timed, timed.fire_at + timedelta(hours=1), P) is timed  # others never move
 
 
-def test_brief_not_past_respects_quiet_hours():
+def test_brief_not_past_skips_a_plan_quiet_hours_would_move_to_tomorrow():
+    """Decided 2026-11-15: written at 21:59:30, the plan would move to 22:01, then to 07:00 tomorrow: not written."""
     from assistant.planner import brief_not_past
 
     s, result, tasks, now, state, client, plan, _ = base_run()
     daily = next(p for p in plan.reminders if p.source_type is SourceType.plan)
     late_night = at(2026, 10, 28, 21, 59) + timedelta(seconds=30)  # quiet hours start at 22:00 in the example preferences
-    moved = brief_not_past(daily, late_night, P)
-    assert moved.fire_at == at(2026, 10, 29, 7)  # to the end of quiet hours, never inside them
+    assert brief_not_past(daily, late_night, P) is None
+    early_quiet = prefs(quiet_hours={"start": "13:00", "end": "14:00"})  # moved out of quiet hours, still today
+    assert brief_not_past(daily, at(2026, 10, 28, 12, 59) + timedelta(seconds=30), early_quiet).fire_at == at(2026, 10, 28, 14)
+
+
+def test_apply_diff_skips_a_late_plan_and_counts_it():
+    s, result, tasks, now, state, client, plan, _ = base_run()
+    tomorrow_run = State()
+    diff = reconcile(plan.reminders, tomorrow_run, now)
+    res = apply_diff(diff, FakeReminders(), tomorrow_run, prefs=P, clock=lambda: at(2026, 10, 28, 21, 59) + timedelta(seconds=30))
+    assert res.late == 1 and "plan:2026-10-28" not in tomorrow_run.reminders and res.created == len(plan.reminders) - 1
 
 
 def test_apply_diff_uses_the_clock_for_the_plan_reminder():

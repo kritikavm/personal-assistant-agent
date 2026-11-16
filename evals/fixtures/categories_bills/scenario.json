@@ -1,0 +1,8 @@
+{
+  "description": "Base, plus a \"bills\" category: inbox lines about paying, topping up or recharging something go to bills (daily prompt rule added 2026-11-15). Lines are invented.",
+  "extends": "base",
+  "now": "2026-10-28T08:00:00-07:00",
+  "tags": [
+    "category_bills"
+  ]
+}

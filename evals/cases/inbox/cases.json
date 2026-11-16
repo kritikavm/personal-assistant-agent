@@ -913,6 +913,7 @@
           ]
         }
       ]
-    }
+    },
+    {"id": 17, "fixture": "categories_bills", "note": "a bills category: paying, topping up or recharging means bills (2026-11-15)", "notes": {"reads": [{"notes": [{"id": "x-coredata://FAKE-STORE/ICNote/q1", "text": "Agent Inbox\npay the water bill\ntop up transit pass\nrecharge prepaid sim\ncar insurance renewal payment\nbook a haircut"}]}]}, "lines": [{"text": "pay the water bill", "kind": "task", "category": ["bills"]}, {"text": "top up transit pass", "kind": "task", "category": ["bills"]}, {"text": "recharge prepaid sim", "kind": "task", "category": ["bills"]}, {"text": "car insurance renewal payment", "kind": "task", "category": ["bills"]}, {"text": "book a haircut", "kind": "task", "category": ["personal", "errands", "other"]}]}
   ]
 }

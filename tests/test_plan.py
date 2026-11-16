@@ -90,10 +90,8 @@ def test_category_label(category, label):
 
 # --- Title (FR-38) -------------------------------------------------------------------------------------
 
-PLAN_DAY_TITLE = (
-    "Today's Plan - Mon 2 Nov - Standup at 9:30 am - Interview: Data role (fake) at 2 pm"
-    " - Call the clinic by 4:30 pm - LinkedIn post by 7 pm - +2 more"
-)
+# Calendar events stay out of the title (option B, 2026-11-15): timed tasks by time, then urgent ones.
+PLAN_DAY_TITLE = "Today's Plan - Mon 2 Nov - Call the clinic by 4:30 pm - LinkedIn post by 7 pm - Urgent: email to Sam - Urgent: renew passport form"
 
 
 def test_plan_day_title():
@@ -113,11 +111,11 @@ def test_title_shows_four_items_then_more():
     assert five == "Today's Plan - Mon 2 Nov - Urgent: thing 1 - Urgent: thing 2 - Urgent: thing 3 - Urgent: thing 4 - +1 more"
 
 
-def test_timed_first_by_time_then_urgent():
+def test_timed_first_by_time_then_urgent_and_meetings_stay_out():
     tasks = [task("t-1", "urgent call bank", urgent=True), task("t-2", "post by 7 pm", deadline=at(2026, 11, 2, 19))]
     events = [meeting("m1", at(2026, 11, 2, 14), "Interview")]
     title = plan_title(NOW.date(), timed_items(PREFS, events, tasks, NOW), urgent_untimed(tasks, NOW, PREFS))
-    assert title == "Today's Plan - Mon 2 Nov - Interview at 2 pm - post by 7 pm - Urgent: call bank"
+    assert title == "Today's Plan - Mon 2 Nov - post by 7 pm - Urgent: call bank"
 
 
 def test_a_birthday_is_never_a_timed_item():
@@ -143,23 +141,26 @@ def test_timed_items_rules():
     ]
     items = timed_items(PREFS, events, tasks, NOW)
     assert [(i.source_id, i.text) for i in items] == [
-        ("now", "Fake meeting at 8 am"),
         ("t-3", "Urgent: pay ticket by 3 pm"),
         ("t-1", "Send invoice by 5 pm"),
         ("t-2", "send deck by 19:00"),
     ]
     assert [t.id for t in urgent_untimed(tasks, NOW, PREFS)] == []
+    # Calendar events are schedule lines, never timed items: later today only, all-day and birthdays left out.
+    assert P.schedule_lines(PREFS, events, NOW) == ["Fake meeting at 8 am"]
 
 
 # --- Notes (FR-39) ---------------------------------------------------------------------------------------
 
 PLAN_DAY_NOTES = """Urgent and timed
-- Standup at 9:30 am
-- Interview: Data role (fake) at 2 pm
 - Call the clinic by 4:30 pm
 - LinkedIn post by 7 pm
 - Urgent: email to Sam
 - Urgent: renew passport form
+
+Schedule
+- Standup at 9:30 am
+- Interview: Data role (fake) at 2 pm
 
 Birthdays
 - Robin Park's birthday
@@ -260,14 +261,13 @@ def test_plan_day_reminders():
     assert daily.key == "plan:2026-11-02" and daily.title == PLAN_DAY_TITLE and daily.notes == PLAN_DAY_NOTES
     assert daily.fire_at.isoformat() == "2026-11-02T08:01:00-08:00"  # brief time is now: now + 1 min
     assert [(r.source_id, r.fire_at.isoformat(), r.title) for r in by_type(plan, SourceType.timed)] == [
-        ("evt203", "2026-11-02T12:00:00-08:00", "Interview: Data role (fake) at 2 pm"),
         ("t-0212", "2026-11-02T14:30:00-08:00", "Call the clinic by 4:30 pm"),
         ("t-0201", "2026-11-02T17:00:00-08:00", "LinkedIn post by 7 pm"),
     ]
     assert [(r.source_id, r.fire_at.isoformat(), r.title) for r in by_type(plan, SourceType.birthday)] == [
         ("bday202", "2026-11-02T20:00:00-08:00", "Tomorrow: Casey Nguyen's birthday"),
     ]
-    assert plan.skipped_defaults == {Skip.past: 2}  # standup 07:30 and Robin's (last night)
+    assert plan.skipped_defaults == {Skip.past: 1}  # Robin's (last night); the standup is a schedule line, not a timed item
     assert {r.kind for r in plan.reminders} == {ReminderKind.default}
     assert all(r.notes == "" for r in plan.reminders if r.source_type is not SourceType.plan)
     assert not any(parse_marker(r.notes) or "[pa:" in r.notes for r in plan.reminders)
@@ -293,9 +293,16 @@ def test_plan_reminder_can_be_left_out():
     assert by_type(build_day_plan(PREFS, [], [], NOW, include_plan=False), SourceType.plan) == []
 
 
+def test_meetings_get_no_timed_reminder():
+    """Option B (2026-11-15): calendar events (often daily blocks) get no 2-hours-before reminder."""
+    plan = build_day_plan(PREFS, [meeting("m1", at(2026, 11, 2, 14), "Lunch break"), meeting("m2", at(2026, 11, 2, 16), "Walk")], [], NOW)
+    assert by_type(plan, SourceType.timed) == [] and "Lunch break" not in by_type(plan, SourceType.plan)[0].title
+    assert "Schedule\n- Lunch break at 2 pm\n- Walk at 4 pm" in by_type(plan, SourceType.plan)[0].notes
+
+
 def test_timed_reminder_moves_out_of_quiet_hours():
     # 08:30 item: 2 h before is 06:30 (quiet until 07:00) → moved to 07:00, still before the item.
-    plan = build_day_plan(PREFS, [meeting("m1", at(2026, 11, 3, 8, 30))], [], at(2026, 11, 3, 6))
+    plan = build_day_plan(PREFS, [], [task("t-1", "send form by 8:30 am", deadline=at(2026, 11, 3, 8, 30))], at(2026, 11, 3, 6))
     (timed,) = by_type(plan, SourceType.timed)
     assert timed.fire_at == at(2026, 11, 3, 7) and timed.quiet is QuietOutcome.to_end
 
@@ -303,7 +310,7 @@ def test_timed_reminder_moves_out_of_quiet_hours():
 def test_timed_before_from_preferences():
     rules = PREFS.reminders.model_copy(update={"timed_before": timedelta(minutes=30)})
     prefs = PREFS.model_copy(update={"reminders": rules})
-    (timed,) = by_type(build_day_plan(prefs, [meeting("m1", at(2026, 11, 2, 14))], [], NOW), SourceType.timed)
+    (timed,) = by_type(build_day_plan(prefs, [], [task("t-1", deadline=at(2026, 11, 2, 14))], NOW), SourceType.timed)
     assert timed.fire_at == at(2026, 11, 2, 13, 30) and timed.rule is Rule.timed_before
 
 
@@ -335,7 +342,7 @@ def run(state: State, client: FakeReminders, now: datetime, events=EVENTS, tasks
 def test_first_run_then_rerun_writes_nothing():
     state, client = State(), FakeReminders()
     _, _, first = run(state, client, NOW)
-    assert first.created == 5 and first.error is None
+    assert first.created == 4 and first.error is None
     assert all(item.notes == "" or item.notes == PLAN_DAY_NOTES for item in client.items.values())
     client.calls.clear()
     _, diff, _ = run(state, client, NOW)
@@ -394,7 +401,7 @@ def test_held_keeps_reminders_whose_data_is_missing():
     before = dict(state.reminders)
     _, diff, _ = run(state, client, NOW, events=[], calendar_ok=False)
     kept = {state.reminders[k].source_id for k in diff.kept}
-    assert kept == {"evt203", "bday202"}  # the timed meeting and the birthday; timed tasks still planned
+    assert kept == {"bday202"}  # the birthday; timed tasks still planned (meetings get no timed reminder)
     _, diff, _ = run(state, client, NOW, tasks=[], tasks_ok=False)
     assert {before[k].source_id for k in diff.kept} == {"t-0212", "t-0201"}
 
@@ -443,7 +450,6 @@ def test_item_type_is_recorded_in_state_json(tmp_path):
     types = {(r.source_type, r.source_id): r.item_type for r in state.reminders.values()}
     assert types == {
         (SourceType.plan, "2026-11-02"): ItemType.plan,
-        (SourceType.timed, "evt203"): ItemType.meeting,
         (SourceType.timed, "t-0212"): ItemType.task,
         (SourceType.timed, "t-0201"): ItemType.task,
         (SourceType.birthday, "bday202"): ItemType.birthday,
@@ -451,7 +457,7 @@ def test_item_type_is_recorded_in_state_json(tmp_path):
     config.ensure_data_dir(tmp_path)
     save_state(tmp_path, state)
     assert load_state(tmp_path) == state
-    assert '"item_type": "meeting"' in (tmp_path / "state.json").read_text()
+    assert '"item_type": "task"' in (tmp_path / "state.json").read_text()
 
 
 def test_phase1_records_leave_item_type_out():
@@ -556,3 +562,27 @@ def test_plan_and_timed_keys_are_allowed_in_logs():
     for r in plan.reminders:
         assert sanitize({"key": r.key, "source_type": r.source_type.value, "source_id": r.source_id})["key"] == r.key
     assert "key" not in sanitize({"key": "plan:LinkedIn post"})
+
+
+# --- A plan reminder never lands on a later day (decided 2026-11-15) ---------------------------------------------
+
+
+def test_late_run_skips_a_plan_quiet_hours_would_move_to_tomorrow():
+    plan = build_day_plan(PREFS, [], [], at(2026, 11, 2, 23, 3))  # now + 1 min is 23:04: quiet hours → 07:00 tomorrow
+    assert by_type(plan, SourceType.plan) == [] and plan.skipped_defaults[Skip.after_its_day] == 1
+    evening = build_day_plan(PREFS, [], [], at(2026, 11, 2, 21, 30))  # outside quiet hours: still today
+    assert by_type(evening, SourceType.plan)[0].fire_at == at(2026, 11, 2, 21, 31)
+
+
+def test_late_run_keeps_the_mornings_plan_reminder():
+    state, client = State(), FakeReminders()
+    run(state, client, NOW)  # the 08:01 plan
+    morning = state.reminders["plan:2026-11-02"]
+    late = at(2026, 11, 2, 23, 3)
+    plan = build_day_plan(PREFS, EVENTS, TASKS, late)
+    diff = reconcile(plan.reminders, state, late, held=held(calendar_ok=True, tasks_ok=True, keep_plan="2026-11-02"))
+    assert "plan:2026-11-02" in diff.kept and "plan:2026-11-02" not in diff.delete
+    apply_diff(diff, client, state)
+    assert state.reminders["plan:2026-11-02"] == morning and morning.reminder_id in client.items
+    # Without keep_plan it would be deleted (the guard for the rule above).
+    assert "plan:2026-11-02" in reconcile(plan.reminders, state, late, held=held(calendar_ok=True, tasks_ok=True)).delete

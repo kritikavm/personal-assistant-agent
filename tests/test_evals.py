@@ -201,7 +201,7 @@ def test_extras_set_is_retired():
         R.main(["--set", "extras", "--dry-run"])
 
 
-@pytest.mark.parametrize("name,sessions", [("brief", 6), ("repeat", 4), ("inbox", 16)])
+@pytest.mark.parametrize("name,sessions", [("brief", 6), ("repeat", 4), ("inbox", 17)])
 def test_daily_sets_session_counts(name, sessions, capsys, monkeypatch):
     monkeypatch.setattr(R, "daily_run", lambda *a, **k: pytest.fail("no session in a dry run"))
     assert R.main(["--set", name, "--dry-run"]) == 0
@@ -507,7 +507,7 @@ def test_failure_outage_case_with_seeded_reminders(monkeypatch):
     scripted(monkeypatch, {"brief": {"summary": "The calendar is unavailable, so meetings are unknown; the expense report is due 17:00.", "focus": []}, "inbox": []})
     [r] = asyncio.run(R.run_failure(cases))
     assert r["passed"], r["checks"]
-    assert r["seeded_kept"] == 5  # yesterday's plan: timed evt003 and evt004, and three birthday reminders
+    assert r["seeded_kept"] == 3  # yesterday's plan: three birthday reminders (meetings get no timed reminder since 2026-11-15)
 
 
 def test_failure_outage_case_fails_if_the_summary_ignores_the_outage(monkeypatch):

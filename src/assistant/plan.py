@@ -1,8 +1,11 @@
 """Today's Plan reminder, timed reminders and birthday reminders, no AI (PRD FR-38–FR-40a, FR-42).
 
 ARCHITECTURE §13.4 step 5. Code builds the plan title and notes, their order, the
-timed reminders (2 h before each timed item today) and the birthday reminders
-(20:00 the evening before, as in Phase 1). Quiet hours, the reconciler and the
+timed reminders (2 h before each timed task today) and the birthday reminders
+(20:00 the evening before, as in Phase 1). Decided 2026-11-15 (option B): calendar
+events get no timed reminder and stay out of the title and the "Urgent and timed"
+group; they're listed in their own "Schedule" group in the notes, because many are
+daily blocks (breaks, lunch, a walk). Quiet hours, the reconciler and the
 writes are reused from `planner.py`. Reminder notes are clean text with no
 `[pa:]` marker; ownership is tracked in `state.json` only (FR-43).
 
@@ -38,6 +41,7 @@ PLAN_TITLE = "Today's Plan"
 TITLE_ITEMS = 4  # then "+N more" (PRD §12.7 Q7)
 SEP = " - "
 URGENT_GROUP = "Urgent and timed"
+SCHEDULE_GROUP = "Schedule"
 BIRTHDAY_GROUP = "Birthdays"
 OTHER = "other"  # shown as "Others"
 NOTHING = "Nothing planned for today."
@@ -84,12 +88,12 @@ def category_label(category: str) -> str:
 
 @dataclass(frozen=True)
 class TimedItem:
-    """A meeting or timed task later today (FR-38). `text` is shown in the title, the notes and its reminder."""
+    """A timed task later today (FR-38). `text` is shown in the title, the notes and its reminder."""
 
     at: datetime
     text: str
     source_id: str  # event ID or task ID
-    item_type: ItemType  # meeting or task
+    item_type: ItemType  # task (meetings stopped being timed items on 2026-11-15)
 
 
 def is_overdue(task: Task, now: datetime, prefs: Preferences) -> bool:
@@ -136,19 +140,26 @@ def _timed_task_text(task: Task, prefs: Preferences) -> str:
 
 
 def timed_items(prefs: Preferences, events: list[CalendarEvent], tasks: list[Task], now: datetime) -> list[TimedItem]:
-    """Meetings with a start time and timed tasks, later today, by time (FR-38). All-day events aren't timed."""
-    tz, today = prefs.tz, now.astimezone(prefs.tz).date()
+    """Timed tasks later today, by time (FR-38). Calendar events aren't timed items (option B, 2026-11-15):
+    see `schedule_lines`. `events` is kept so callers pass one snapshot.
+    """
+    tz = prefs.tz
     items = [
-        TimedItem(e.start.astimezone(tz), f"{_one_line(e.title)} at {clock_text(e.start.astimezone(tz))}", e.id, ItemType.meeting)
-        for e in events
-        if not e.all_day and not e.is_birthday and e.start >= now and e.start.astimezone(tz).date() == today
-    ]
-    items += [
         TimedItem(t.deadline.astimezone(tz), _timed_task_text(t, prefs), t.id, ItemType.task)
         for t in tasks
         if t.status is not TaskStatus.done and _timed_today(t, now, prefs)
     ]
     return sorted(items, key=lambda i: (i.at, i.text, i.source_id))
+
+
+def schedule_lines(prefs: Preferences, events: list[CalendarEvent], now: datetime) -> list[str]:
+    """Calendar events with a start time later today, by time, as "<title> at <time>" (the Schedule group)."""
+    tz, today = prefs.tz, now.astimezone(prefs.tz).date()
+    ahead = sorted(
+        (e for e in events if not e.all_day and not e.is_birthday and e.start >= now and e.start.astimezone(tz).date() == today),
+        key=lambda e: (e.start, e.id),
+    )
+    return [f"{_one_line(e.title)} at {clock_text(e.start.astimezone(tz))}" for e in ahead]
 
 
 def _open(tasks: list[Task]) -> list[Task]:
@@ -207,6 +218,7 @@ def plan_notes(
         return " (overdue)" if is_overdue(t, now, prefs) else ""
 
     groups.append((URGENT_GROUP, [i.text for i in timed] + [_urgent_text(_one_line(t.title)) + overdue(t) for t in urgent]))
+    groups.append((SCHEDULE_GROUP, schedule_lines(prefs, events, now)))
     birthdays = [e for e in events if e.is_birthday and _birthday_date(e, tz) == today]
     groups.append((BIRTHDAY_GROUP, [_one_line(_birthday_title(e).removeprefix("Tomorrow: ")) for e in birthdays]))
 
@@ -263,7 +275,8 @@ def build_day_plan(
     """Every reminder the agent wants in "Agent Reminders" after this run (FR-38–FR-40a).
 
     - today's plan reminder at the brief time, or now + 1 min on a later run (the M15
-      not-in-the-past rule then applies when it's written)
+      not-in-the-past rule then applies when it's written); skipped if quiet hours would move it
+      to a later day (`Skip.after_its_day`, decided 2026-11-15)
     - one reminder `timed_before` each timed item today; skipped if that time has passed
     - birthday reminders at `evening_before` on the evening before, for the 7-day window
     Quiet hours apply to all. Events are the run's calendar window; tasks are the open ones.
@@ -289,6 +302,9 @@ def build_day_plan(
     plan, end, seen, skipped = Plan(), window_end(now, tz), {}, Counter()
     for c in candidates:
         fire_at, outcome = apply_quiet_hours(c.fire_at, c.anchor, prefs)
+        if c.source_type is SourceType.plan and fire_at.astimezone(tz).date() != today:
+            skipped[Skip.after_its_day] += 1  # a late run: quiet hours would move today's plan to tomorrow
+            continue
         if fire_at <= now and c.source_type is not SourceType.plan:
             skipped[Skip.past] += 1
             continue
@@ -304,7 +320,7 @@ def build_day_plan(
     return plan
 
 
-def held(*, calendar_ok: bool, tasks_ok: bool) -> Callable[[ReminderRecord], bool]:
+def held(*, calendar_ok: bool, tasks_ok: bool, keep_plan: str | None = None) -> Callable[[ReminderRecord], bool]:
     """Which tracked reminders the reconciler keeps when their data is missing this run (FR-22, FR-35).
 
     Calendar down: meeting-based ones (timed meetings, birthdays, and old-rule meeting ones).
@@ -313,11 +329,15 @@ def held(*, calendar_ok: bool, tasks_ok: bool) -> Callable[[ReminderRecord], boo
     Future urgent re-check reminders (FR-41) are always kept: the daily run never plans them, and one
     fires a minute after its check, so a run in that minute mustn't delete it. A done task's urgent
     reminder is deleted by the check or `inbox accept-removals` that completes it.
+    `keep_plan` (a date, YYYY-MM-DD): a late run that skipped today's plan keeps the one an earlier run
+    wrote today, unchanged, instead of deleting it.
     """
 
     def keep(r: ReminderRecord) -> bool:
         if r.source_type is SourceType.urgent:
             return True
+        if r.source_type is SourceType.plan:
+            return keep_plan is not None and r.source_id == keep_plan
         if r.source_type is SourceType.timed:
             return not calendar_ok if r.item_type is ItemType.meeting else not tasks_ok if r.item_type is ItemType.task else False
         if r.source_type in (SourceType.meeting, SourceType.birthday):

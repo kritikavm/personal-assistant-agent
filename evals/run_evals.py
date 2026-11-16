@@ -857,7 +857,8 @@ def summarize_must_pass(results: list[dict[str, Any]], target: str) -> dict[str,
 
 def seed_reminders(world: DailyWorld, from_fixture: str) -> list[str]:
     """Put yesterday-evening's plan from a fixture with a working calendar into the world's list and state.json
-    (no AI): the day plan built by code at the same `now`. Returns the calendar-based keys (timed meetings, birthdays).
+    (no AI): the day plan built by code at the same `now`. Returns the calendar-based keys: birthdays (and timed
+    meetings, which the plan stopped creating on 2026-11-15, option B).
     """
     sc = load(from_fixture)
     sc.now = world.sc.now

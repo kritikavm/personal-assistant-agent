@@ -301,22 +301,23 @@ Future phases are **planned, not built.**
 
 Replaces the brief item (FR-14 step 2), the meeting, task and extra reminders (FR-14 steps 3–4, FR-17, FR-18) and those reminder rules in §8. **Kept:** the birthday reminder at 20:00 the evening before (decided 2026-10-30), the brief file, the brief text Claude writes, and the neutral notification.
 
-- **FR-38 Title.** One reminder each morning at the brief time: **`Today's Plan - Mon 2 Nov`**. If today has urgent or timed items, they are appended in my words, separated by ` - `, timed items first by time, then urgent ones:
+- **FR-38 Title.** One reminder each morning at the brief time: **`Today's Plan - Mon 2 Nov`**. A run so late that quiet hours would move it to the next day skips it (decided 2026-11-15); a plan reminder written earlier that day is kept. If today has urgent or timed items, they are appended in my words, separated by ` - `, timed items first by time, then urgent ones:
   `Today's Plan - Mon 2 Nov - LinkedIn post by 7 pm - Urgent: email to Mark`
   - timed task: its title as written ("LinkedIn post by 7 pm")
-  - meeting with a start time: "<title> at <time>" ("Interview at 2 pm"); all-day events aren't timed
+  - ~~meeting with a start time: "<title> at <time>" ("Interview at 2 pm")~~ *(changed 2026-11-15, option B: calendar events, often daily blocks like breaks, lunch or a walk, are no longer timed items; they stay out of the title and are listed in the notes' Schedule group, FR-39)*
   - urgent task: "Urgent: <title>", with the word "urgent" taken out of the title
   - at most 4 items in the title, then "+N more" (§12.7 Q7)
 - **FR-39 Notes field.** Plain text, no markers, one item per line under a heading per group, empty groups left out, in this order:
-  1. **Urgent and timed:** meetings and timed tasks by time, then urgent untimed tasks
-  2. **Birthdays** (today's)
-  3. **Job**, 4. **Plants**, 5. **Learning**
-  6. other categories, including heading groups like "On watch", alphabetically
-  7. **Others** (category `other`)
+  1. **Urgent and timed:** timed tasks by time, then urgent untimed tasks
+  2. **Schedule** *(added 2026-11-15)*: calendar events with a start time later today, by time, as "<title> at <time>"
+  3. **Birthdays** (today's)
+  4. **Job**, 5. **Plants**, 6. **Learning**
+  7. other categories, including heading groups like "On watch", alphabetically
+  8. **Others** (category `other`)
 
   Which tasks: every open task, except tasks whose deadline is after today (they appear from their due day). Overdue tasks get "(overdue)" after the title. The order is a preferences value (`plan.category_order`).
 - **FR-40a Birthday reminders (kept from Phase 1).** Each birthday in the 7-day window keeps its reminder at 20:00 the evening before (`reminders.birthdays.evening_before`), titled with the event title, computed by code as in Phase 1 (FR-3 detection, quiet hours).
-- **FR-40 Timed reminders.** Each timed item today (a timed task, or a meeting with a start time) gets **one** reminder 2 hours before (`reminders.timed_before`, default `120m`), titled as in FR-38. It is skipped if that time has already passed at run time (it's in the plan title anyway). Quiet hours apply (§8 rule).
+- **FR-40 Timed reminders.** Each timed task today gets **one** reminder 2 hours before (changed 2026-11-15, option B: calendar events get none) (`reminders.timed_before`, default `120m`), titled as in FR-38. It is skipped if that time has already passed at run time (it's in the plan title anyway). Quiet hours apply (§8 rule).
 - **FR-41 Urgent re-checks (plain code, no Claude).** At **11:00** and **15:00** (`reminders.urgent_checks`), code reads the notes again (no Claude session, no calendar). For each urgent Notes task whose line is still there, it creates a reminder `Urgent: <title>` firing 1 minute later (§12.7 Q8). Lines that are gone are completed as in FR-30. If the notes can't be read, nothing is reminded or completed, and the next check tries again. A check that starts late (Mac asleep) runs once, and is skipped if the next check time or quiet hours have already started.
 - **FR-42 Who does what.** Code builds the title, the notes, the order, the timed and birthday reminders and the urgent re-checks. Claude only reads and categorises new lines (FR-32) and writes the brief's summary and focus. **Claude runs once a day**, in the morning run; the re-checks use no Claude usage.
 - **FR-43 Idempotent, tracked in `state.json` only.** As FR-15 and FR-16: a rerun on the same day updates the plan and timed reminders in place, never duplicates them. Reminder IDs are tracked in `state.json` only; reminder notes carry no `[pa:]` marker. The agent still only updates or deletes reminders it tracks.

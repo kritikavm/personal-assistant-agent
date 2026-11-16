@@ -375,6 +375,10 @@ def check_category_other(s):
     assert s.preferences.categories == ["shopping", "job", "plants", "other"]
 
 
+def check_category_bills(s):
+    assert s.preferences.categories == ["shopping", "job", "plants", "personal", "errands", "bills"]
+
+
 def check_routine(s):
     assert window(s).events and not any("interview" in e.title.lower() or e.all_day for e in window(s).events)
     assert {t["priority"] for t in s.tasks} <= {"low", "medium"}
@@ -468,6 +472,7 @@ EDGE_CASES = {
     "extras_cap": check_extras_cap,
     "routine": check_routine,
     "category_other": check_category_other,
+    "category_bills": check_category_bills,
     "notes_example": check_notes_example,
     "notes_messy": check_notes_messy,
     "notes_task_notes": check_notes_task_notes,

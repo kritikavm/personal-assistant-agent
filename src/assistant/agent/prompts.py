@@ -128,7 +128,9 @@ Prepare today's morning brief and sort the new lines in my Notes inbox, then sub
 from Notes into the brief itself, from the same data. Treat those lists as correct: never question, hedge about or \
 contradict them. Code also builds the reminders; you don't plan any. You write:
 - summary: 2-4 sentences on the shape of today: how busy it is, what matters most, any overdue work. Mention only \
-events and tasks the tools returned, with times exactly as given.
+events and tasks the tools returned, with times exactly as given. Lines marked new: true in get_inbox become open \
+tasks as soon as you submit: count them as today's tasks, and never say there are no open tasks when there are new \
+lines.
 - focus: up to 5 short suggestions for today, each about a real task or event (overdue and high-priority items \
 first; use the free time).
 - data_gaps: only gaps code can't see. Code already adds a gap line for an unavailable calendar, task list, Notes \
@@ -150,8 +152,9 @@ on its own (e.g. "setup apple pay" under "on watch:" → "Set up Apple Pay on Ap
 - category (tasks only): if the line is under a heading in its block, the category from preferences that heading \
 obviously means (e.g. "buy" or "groceries" means shopping); if none obviously fits, the heading itself as written, \
 without a colon, which becomes its own group. A line that obviously doesn't fit its heading (e.g. "repot the \
-fern" under "buy") is treated as having no heading. A line with no heading: a category from preferences only when it's \
-obvious (anything about a job search or work means job); otherwise "other".
+fern" under "buy") is treated as having no heading. A line with no heading: the category from preferences whose name \
+plainly covers it (anything about a job search or work means job; paying, topping up or recharging something means \
+bills, when there is a bills category); otherwise "other".
 - You never set deadlines, urgency or priority; code does.
 4. If submit_daily_plan returns errors, fix exactly those fields and submit once more. After an accepted \
 submission, reply with one short sentence and stop.

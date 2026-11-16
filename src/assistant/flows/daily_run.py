@@ -30,7 +30,7 @@ from assistant.integrations.notify import Notifier
 from assistant.integrations.reminders import AGENT_LIST, ReminderAccess, RemindersClient
 from assistant.logging_setup import BRIEFS_DIR, RunLog
 from assistant.plan import build_day_plan, held
-from assistant.planner import ApplyResult, Diff, Plan, apply_diff, reconcile
+from assistant.planner import ApplyResult, Diff, Plan, Skip, apply_diff, reconcile
 from assistant.schemas import CalendarEvent, CalendarResult, DailyPlanProposal, Preferences, Task
 from assistant.state import InboxLine, LastRun, RunStatus, State, StateError, StateProblem, check_state, load_state, save_state
 from assistant.tasks_store import TaskStore, TaskStoreError, atomic_write_text
@@ -381,12 +381,16 @@ async def plan_session(
     return box.result("submit_daily_plan"), result, box.error_paths, gate.denied
 
 
-def _reminders_line(diff: Diff | None, applied: ApplyResult | None, blocked: str | None, dry_run: bool) -> str:
+LATE_PLAN = " Today's plan reminder was skipped: it's too late in the day (quiet hours would move it to tomorrow)."
+
+
+def _reminders_line(diff: Diff | None, applied: ApplyResult | None, blocked: str | None, dry_run: bool, late_plan: bool = False) -> str:
     if blocked:
         return "Not updated (see data gaps)."
+    late = LATE_PLAN if late_plan or (applied is not None and applied.late) else ""
     if dry_run:
-        return f"Dry run, nothing written. Would create {len(diff.create)}, update {len(diff.update)}, remove {len(diff.delete)}."
-    line = f"{applied.created} created, {applied.updated} updated, {applied.deleted} removed."
+        return f"Dry run, nothing written. Would create {len(diff.create)}, update {len(diff.update)}, remove {len(diff.delete)}." + late
+    line = f"{applied.created} created, {applied.updated} updated, {applied.deleted} removed." + late
     return line + (" A write failed, so the rest were skipped; the next run retries." if applied.error else "")
 
 
@@ -534,7 +538,9 @@ async def inbox_run(
     plan = build_day_plan(prefs, events, snap.tasks, now, calendar_ok=calendar_ok, tasks_ok=tasks_ok)
     if log:
         log.event("reminders_planned", count=len(plan.reminders), skipped=sum(plan.skipped_defaults.values()))
-    diff = reconcile(plan.reminders, pre.state, now, held=held(calendar_ok=calendar_ok, tasks_ok=tasks_ok)) if pre.state is not None else None
+    late_plan = plan.skipped_defaults.get(Skip.after_its_day, 0) > 0
+    keep = held(calendar_ok=calendar_ok, tasks_ok=tasks_ok, keep_plan=today.isoformat() if late_plan else None)
+    diff = reconcile(plan.reminders, pre.state, now, held=keep) if pre.state is not None else None
 
     due, late = task_lists(snap)
     gaps = code_gaps(snap, pre.blocked) + ([notes_gap(intake.problem, prefs)] if intake.problem else []) + gaps_extra
@@ -567,7 +573,7 @@ async def inbox_run(
     partial = degraded(snap, pre.blocked) or intake.problem is not None or write_failed
 
     if dry_run:
-        brief.reminders = _reminders_line(diff, None, pre.blocked, True)
+        brief.reminders = _reminders_line(diff, None, pre.blocked, True, late_plan)
         result.markdown = render(brief, tz)
         if log and diff is not None:
             log.event("dry_run_plan", created=len(diff.create), updated=len(diff.update), deleted=len(diff.delete), kept=len(diff.kept), forgotten=len(diff.forget))
@@ -580,7 +586,7 @@ async def inbox_run(
     if pre.blocked is None:
         applied = apply_diff(diff, reminders, pre.state, log, prefs=prefs, clock=clock)
         if log:
-            log.event("reminders_applied", created=applied.created, updated=applied.updated, deleted=applied.deleted, kept=len(diff.kept), forgotten=applied.forgotten, missing=applied.missing)
+            log.event("reminders_applied", created=applied.created, updated=applied.updated, deleted=applied.deleted, kept=len(diff.kept), forgotten=applied.forgotten, missing=applied.missing, skipped=applied.late)
     result.applied = applied
     status = RunStatus.partial if partial or (applied and applied.error) else RunStatus.ok
     if pre.state is not None:
@@ -594,7 +600,7 @@ async def inbox_run(
         pre.state.last_runs[trigger] = LastRun(date=today, status=status)
         save_state(data_dir, pre.state)
 
-    brief.reminders = _reminders_line(diff, applied, pre.blocked, False)
+    brief.reminders = _reminders_line(diff, applied, pre.blocked, False, late_plan)
     result.markdown = render(brief, tz)
     folder = data_dir / BRIEFS_DIR
     folder.mkdir(mode=0o700, exist_ok=True)

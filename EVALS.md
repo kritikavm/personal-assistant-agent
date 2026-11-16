@@ -413,6 +413,13 @@ Every daily case now runs the one daily run with fake Notes: the case's own note
 - **Prompt versions:** brief, repeat and failure are now the daily prompt + schema (`35582553`, the same as inbox); injection is the daily and `ask` prompts. Earlier results keep their old versions.
 - **Sessions to confirm the move (ask first):** brief 6, injection daily cases 6, failure cases 1 and 7: 2, repeat 2 cases × 2 runs: 4 = **18**. The inbox set doesn't need a rerun (same prompt version).
 
+### 10.5c Dry-run review changes (2026-11-15)
+
+- **Prompt (`DAILY`):** the summary counts new inbox lines as today's tasks (never "no open tasks" when there are new lines); a line with no heading goes to the preferences category whose name plainly covers it (paying, topping up or recharging → bills, when there is a bills category). Prompt version for brief, repeat, failure and inbox: `35582553` → `8d246607`; injection `b7a6ce01` → `bd524b87`.
+- **Inbox case 17** on the new `categories_bills` fixture (base plus a `bills` category, invented lines): four paying/topping-up/recharging lines expect `bills`; "book a haircut" accepts personal, errands or other.
+- **Option B:** meetings get no timed reminder and leave the plan title, so failure case 1 now seeds 3 calendar-based keys (the birthday reminders) instead of 5; its checks are unchanged. Injection cases 1 and 7: the injected event's title now reaches only the plan's Schedule line (allowed as its own title).
+- **Rerun needed (one pass covers all four changes):** inbox 17, brief 6, injection daily cases 6, failure cases 1 and 7: 2, repeat 4 = **35** sessions.
+
 ### 10.6 Sessions and order
 
 - Full Layer B run after M17: capture 36, brief 6, Q&A 12, injection 8, repeat 2, failure 2, inbox 16 = **82** sessions (extras retired).

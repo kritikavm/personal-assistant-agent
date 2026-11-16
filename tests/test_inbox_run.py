@@ -145,7 +145,7 @@ def test_import_writes_tasks_state_plan_and_brief(tmp_path):
     assert "Oat milk" not in text and "oat milk" not in text  # hashes only (FR-31)
     titles = [c[2] for c in w.rem.writes() if c[0] == "create"]
     plan = next(t for t in titles if t.startswith("Today's Plan"))
-    assert plan == "Today's Plan - Wed 28 Oct - Weekly team sync at 9 am - Design review at 10 am - Lunch with Sam Rivera at 12 pm - Dentist appointment at 3:30 pm - +3 more"
+    assert plan == "Today's Plan - Wed 28 Oct - Submit expense report by 5 pm - LinkedIn post by 7 pm - Urgent: email to Sam about the invoice"  # tasks only (option B)
     assert [t.id for t in r.brief.due_today][1] == next(t.id for t in imported.values() if t.title == "LinkedIn post by 7 pm")  # imported today: in the brief
     assert not any("[pa:" in c[4] for c in w.rem.writes() if c[0] == "create")
     assert "## From Notes" in r.markdown and "Imported: Oat milk (shopping, " in r.markdown and "3 new line(s) read as headings" in r.markdown
@@ -484,7 +484,8 @@ def test_plan_day_full_path(tmp_path):
     w = World(tmp_path, "plan_day")
     r = w.run(every_new_line_as_written)
     plan = next(p for p in r.plan.reminders if p.source_type is SourceType.plan)
-    assert plan.title.startswith("Today's Plan - Mon 2 Nov - Standup at 9:30 am") and r.status is RunStatus.ok
+    assert plan.title.startswith("Today's Plan - Mon 2 Nov - Call the clinic by 4:30 pm") and r.status is RunStatus.ok
+    assert "Schedule\n- Standup at 9:30 am" in plan.notes  # meetings are listed in the notes, not the title (option B)
     referral = next(t for t in w.tasks() if t.title.startswith("ask Priya"))
     assert referral.deadline.isoformat() == "2026-11-02T18:00:00-08:00"  # "by 18:00" (from 13:00, 24-hour)
     assert any(p.source_type is SourceType.timed and p.source_id == referral.id for p in r.plan.reminders)
@@ -542,3 +543,11 @@ def test_import_refuses_a_taken_id(tmp_path):
     with pytest.raises(TaskStoreError):
         store.apply_inbox([], [clash])
     assert w.files() == before
+
+
+def test_prompt_rules_added_on_2026_11_15():
+    from assistant.agent.prompts import DAILY
+
+    flat = " ".join(DAILY.replace("\\\n", " ").split())
+    assert "Lines marked new: true in get_inbox become open tasks as soon as you submit: count them as today's tasks, and never say there are no open tasks when there are new lines." in flat
+    assert "the category from preferences whose name plainly covers it" in flat and "recharging something means bills" in flat

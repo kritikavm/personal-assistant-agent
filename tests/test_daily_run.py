@@ -279,10 +279,10 @@ def test_no_submission_fails(tmp_path):
 
 def test_calendar_outage_keeps_meeting_and_birthday_reminders(tmp_path):
     w = World(tmp_path)
-    w.run(now=datetime.fromisoformat("2026-10-28T07:00:00-07:00"))  # an hour earlier: timed meeting and birthday reminders ahead
+    w.run(now=datetime.fromisoformat("2026-10-28T07:00:00-07:00"))  # an hour earlier: birthday reminders ahead
     earlier = load_state(w.data).reminders
     future = {k for k, rec in earlier.items() if rec.item_type is not None and rec.item_type.value in ("meeting", "birthday") and rec.fire_at > w.sc.now}
-    assert any(k.startswith("timed:") for k in future) and any(k.startswith("birthday:") for k in future)
+    assert len(future) == 3 and all(k.startswith("birthday:") for k in future)  # meetings get no timed reminder (option B)
     w.sc.calendar_available = False
     r = w.run(Claude(PLAN))
     assert r.status is RunStatus.partial
@@ -542,3 +542,23 @@ def test_on_time_run_keeps_the_plan_time(tmp_path):
     (daily,) = [c for c in w.rem.writes() if c[0] == "create" and c[2].startswith("Today's Plan")]
     assert daily[3] >= w.sc.now + timedelta(minutes=1)
     assert daily[3] - w.sc.now <= timedelta(minutes=2)
+
+
+# --- A late run skips today's plan instead of writing it for tomorrow (decided 2026-11-15) ---------------------
+
+
+def test_late_run_skips_the_plan_and_keeps_the_mornings(tmp_path):
+    w = World(tmp_path)
+    w.run()  # 08:00: the plan reminder at 08:01
+    morning = load_state(w.data).reminders["plan:2026-10-28"]
+    w.rem.calls.clear()
+    r = w.run(now=datetime.fromisoformat("2026-10-28T23:03:00-07:00"))
+    assert not [c for c in w.rem.writes() if c[0] == "create" and c[2].startswith("Today's Plan")]
+    assert ("delete", morning.reminder_id) not in w.rem.writes() and morning.reminder_id in w.rem.items
+    assert load_state(w.data).reminders["plan:2026-10-28"] == morning
+    assert D.LATE_PLAN.strip() in r.markdown and r.status is RunStatus.ok
+
+
+def test_late_dry_run_says_the_plan_would_be_skipped(tmp_path):
+    r = World(tmp_path).run(dry_run=True, now=datetime.fromisoformat("2026-10-28T23:03:00-07:00"))
+    assert not [p for p in r.diff.create if p.source_type.value == "plan"] and D.LATE_PLAN.strip() in r.markdown

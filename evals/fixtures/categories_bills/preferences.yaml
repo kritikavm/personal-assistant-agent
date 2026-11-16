@@ -1,0 +1,27 @@
+# Copy to data/preferences.yaml and edit (then: chmod 600 data/preferences.yaml).
+# Times are 24-hour and must be in quotes. Durations look like "60m" or "2h".
+timezone: America/Los_Angeles      # IANA zone
+morning_brief:
+  time: "08:00"
+working_hours:
+  start: "09:00"
+  end: "18:00"
+calendars:
+  - primary
+  - birthdays                      # used only if it exists; skipped otherwise
+reminders:
+  birthdays:
+    evening_before: "20:00"        # birthday reminder the evening before
+  timed_before: 120m               # one reminder this long before each timed item today
+  urgent_checks: ["11:00", "15:00"] # re-remind urgent tasks (no AI); re-run `schedule install` after changing
+categories: [shopping, job, plants, personal, errands, bills]
+default_priority: medium
+quiet_hours:                       # no reminders fire in this window
+  start: "22:00"
+  end: "07:00"
+plan:
+  category_order: [job, plants, learning, "*", other]  # group order in the plan; "*" = every other group, A-Z
+notes_inbox:                       # tasks from Apple Notes (read-only)
+  enabled: true
+  note_name: Agent Inbox           # the note's first line
+  task_note_prefix: Task           # notes whose first line starts with this word are read too

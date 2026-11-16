@@ -141,6 +141,7 @@ class Skip(StrEnum):
     past = "past"
     beyond_window = "beyond_window"
     duplicate = "duplicate"
+    after_its_day = "after_its_day"  # the plan reminder would land on a later day (quiet hours on a late run)
 
 
 def _birthday_date(event: CalendarEvent, tz: ZoneInfo) -> date:
@@ -201,8 +202,9 @@ def reconcile(
       one update, so a moved event or deadline moves its reminder (FR-15)
     - past reminders are never changed; they're dropped from state. Exception: a past brief item or
       plan reminder (`DAILY_TYPES`) we created and track is deleted, so "Agent Reminders" doesn't collect
-      one old item per day; today's plan reminder, already past on a later run, is updated instead.
-      Only keys in state are ever deleted.
+      one old item per day; today's plan reminder, already past on a later run, is updated instead,
+      or kept as it is when `held` says so (a late run that skips today's plan). Only keys in state are
+      ever deleted.
     """
     diff = Diff()
     by_key = {p.key: p for p in planned}
@@ -211,6 +213,8 @@ def reconcile(
         if record.fire_at <= now:
             if record.source_type in DAILY_TYPES and key in by_key:
                 diff.update.append((key, by_key[key]))
+            elif record.source_type in DAILY_TYPES and held is not None and held(record):
+                diff.kept.append(key)
             elif record.source_type in DAILY_TYPES:
                 diff.delete.append(key)
             else:
@@ -248,6 +252,7 @@ class ApplyResult:
     deleted: int = 0
     forgotten: int = 0
     missing: int = 0  # recorded reminders I'd already removed by hand
+    late: int = 0  # plan reminders not written: at write time they'd have landed on a later day
     error: str | None = None  # exception class name if a write failed; later writes were skipped
 
 
@@ -267,11 +272,13 @@ def _record(p: PlannedReminder, reminder_id: str) -> ReminderRecord:
 BRIEF_LEAD = timedelta(minutes=1)  # a brief item is always written at least this far ahead, so its alert fires
 
 
-def brief_not_past(p: PlannedReminder, now: datetime, prefs: Preferences) -> PlannedReminder:
+def brief_not_past(p: PlannedReminder, now: datetime, prefs: Preferences) -> PlannedReminder | None:
     """A brief item or plan reminder due less than BRIEF_LEAD after `now` (the moment it's written) moves
     to the first whole minute at least BRIEF_LEAD away, then out of quiet hours. A slow run (e.g. one that
     sleeps between dark wakes) would otherwise write it already past, and Reminders would never alert.
-    Other reminders are returned unchanged.
+    Returns None if that move lands on a later day than the reminder's own (its `source_id` date): a plan
+    for today is skipped rather than written for tomorrow (decided 2026-11-15). Other reminders are
+    returned unchanged.
     """
     if p.source_type not in DAILY_TYPES or p.fire_at >= now + BRIEF_LEAD:
         return p
@@ -281,6 +288,8 @@ def brief_not_past(p: PlannedReminder, now: datetime, prefs: Preferences) -> Pla
     if at < earliest:  # round up, never down
         at = shift(at, timedelta(minutes=1), tz)
     at, quiet = apply_quiet_hours(at, None, prefs)
+    if at.astimezone(tz).date() > date.fromisoformat(p.source_id):
+        return None
     return replace(p, fire_at=at, quiet=quiet)
 
 
@@ -302,7 +311,7 @@ def apply_diff(
     """
     result = ApplyResult()
 
-    def timed(p: PlannedReminder) -> PlannedReminder:
+    def timed(p: PlannedReminder) -> PlannedReminder | None:
         return brief_not_past(p, clock(), prefs) if prefs is not None and clock is not None else p
 
     def note(name: str, key: str, reminder_id: str, kind: ReminderKind, source_type: SourceType) -> None:
@@ -324,6 +333,9 @@ def apply_diff(
             note("reminder_deleted", key, record.reminder_id, record.kind, record.source_type)
         for old_key, p in diff.update:
             p = timed(p)
+            if p is None:  # would land on a later day: leave the reminder as it is
+                result.late += 1
+                continue
             record = state.reminders[old_key]
             reminder_id = record.reminder_id
             try:
@@ -337,6 +349,9 @@ def apply_diff(
             note("reminder_updated", p.key, reminder_id, p.kind, p.source_type)
         for p in diff.create:
             p = timed(p)
+            if p is None:  # would land on a later day: not written
+                result.late += 1
+                continue
             reminder_id = client.create(p.title, p.fire_at, p.notes)
             state.reminders[p.key] = _record(p, reminder_id)
             result.created += 1
