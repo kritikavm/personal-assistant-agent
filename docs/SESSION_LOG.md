@@ -4,6 +4,22 @@ Newest entry at the top. No secrets, tokens or personal data.
 
 ---
 
+## 2026-11-16 to 2026-11-18 · M17 part B (live switch-over) done
+
+- Dry-run fixes committed `e7e7c64`; 35 eval sessions all passed, results committed `6db37ae` (see the 2026-11-15 entry). Brief case 6's 09:00 insurance call was checked: it's a task due by 10:00, not a fixed event.
+- Step 4, real `run now` (user, 11-16 10:47): `ok`. Calendar 96 events, 5 Notes lines read and imported (0 fallback), 1 plan reminder created, 1 old brief reminder deleted, 2 forgotten. Claude checked counts only. The bills line now went to Bills.
+- The "15" in the output was the brief's 15 schedule entries (and a number inside two event titles), not a count of tasks or reminders.
+- Schedule group check: the plan reminder's Schedule group had the 12 events starting after the run, same times, order and titles as the brief; the 3 earlier or under-way events are left out by design.
+- Step 5: the user ran `schedule install` (11:03).
+- Step 6: `launchctl kickstart` of the checks job (11:03, user at the Mac): exit 0, no new macOS prompt, Notes read under launchd, the accented/emoji line matched (completed 0, held 0), 1 urgent reminder created for 11:05. A manual `check urgent` then said "already ran". `launchd.err` unchanged; `LANG` not needed.
+- Step 7: the user deleted both test lines and the test reminder; the 15:00 check completed `t-0005` and `t-0006`, held 0. The first deletion of the 5 old completed Phase 1 items didn't take (hidden completed items); the user deleted them again and the list then held only the plan reminder.
+- Step 8: scheduled daily runs on 11-17 and 11-18 and their checks (11-17 11:00 and 15:00, 11-18 11:00) read Notes and finished `ok`; 0 new lines. Several ran in dark wakes while the Mac slept.
+- Step 9: the user's first edit of `data/preferences.yaml` didn't save; on the user's "edit it", Claude deleted the 9 old `reminders.meetings`, `tasks_with_deadline` and `extra_reminders` lines (copy in `data/backups/`). `doctor`: all OK, no warnings.
+- Open items (not fixed, recorded in CLAUDE.md): the plan reminder was written 14–16 min after its own time on 11-17 and 11-18 because the Mac slept between planning and the write; the Schedule group leaves out events under way at run time.
+- Next: decide the two open items; then the demo video, 7-day live check, full eval rerun (M16) and CI.
+
+---
+
 ## 2026-11-15 · M17 step 6: dry-run review fixes (on fakes)
 
 - Part B so far: `assistant auth google` (user, ok); `doctor` (no failures; warnings for the old preference lines, 3 old `[pa:]` items, both schedules not installed); test lines added; the dry run was run by the user at 23:03 on 2026-11-13 (log counts: 5 lines read and imported, no fallback, 1 reminder planned).
