@@ -1,6 +1,6 @@
 # Implementation Plan
 
-**Status:** Phase 1 built (M0–M15); M17 (Phase 2) built and live since 2026-11-16 · **Source of truth:** [PRD.md](PRD.md) · **Last updated:** 2026-11-18
+**Status:** Phase 1 built (M0–M15); M17 (Phase 2) built and live since 2026-11-16; M18 (Phase 3) designed, decisions made 2026-11-18 · **Source of truth:** [PRD.md](PRD.md) · **Last updated:** 2026-11-18
 
 This plan breaks Phase 1 into small milestones. Each one can be built and tested on its own. It follows [ARCHITECTURE.md](ARCHITECTURE.md) (components, folder plan), [SECURITY.md](SECURITY.md) (safety tests 1–10) and [EVALS.md](EVALS.md) (Layer A tests, Layer B eval sets). Where they disagree, the PRD wins. §4 records the decisions made on questions found while writing this.
 
@@ -40,6 +40,7 @@ This plan breaks Phase 1 into small milestones. Each one can be built and tested
 | M16 | Full eval run, safety tests, README | ✅ | all |
 | — | 7-day live check (PRD §10.1) | ✅ | all |
 | M17 | Phase 2: Notes inbox and daily plan reminder | ✅ (once a day) | + Notes |
+| M18 | Phase 3: Gmail job tracker (designed) | ✅ (own `jobs` session) | + Gmail (read-only), + one Google Sheet |
 
 ## 3. Milestones
 
@@ -318,6 +319,32 @@ Seven consecutive real 8 AM runs, each producing a brief, a notification and cor
   - run `assistant schedule install` again
   - after the switch-over, delete any untracked old items `doctor` reports (FR-44)
 - **Verify:** `uv run pytest` · `uv run python evals/run_evals.py --set inbox` · `uv run assistant doctor` · `uv run assistant run now --dry-run` · `uv run assistant check urgent`
+
+### M18 · Gmail job tracker (Phase 3)
+
+- **Goal:** one Google Sheet that tracks my job applications and direct recruiter emails from Gmail (read-only), with reminders only when I need to act (PRD §13, ARCHITECTURE §14, SECURITY §14, EVALS §11).
+- **Decisions:** PRD §13.12 Q1–Q17, all decided 2026-11-18 (Q4: no job-word filter, the dry run still shows both counts; Q11: backfilled blanks never flagged; Q14: one Tab 2 row per thread). Residual risk accepted. Bank domains confirmed by me; kept in the gitignored `data/pending-jobs-exclusions.yaml` until step 2 moves them into `data/preferences.yaml`.
+- **Order (Q16):** after the two M17 open items; before the full eval rerun (M16) and the 7-day live check, so both cover M18.
+- **Built, in steps (each stops for review):**
+  1. **Docs** (this plan, 2026-11-18). No code.
+  2. **Plain code on fakes (no AI, no Google):** `jobs/query.py`, `jobs/clean.py`, `jobs/rules.py`, `jobs/reminders.py`, `data/jobs.json` with backups, fake Gmail and Sheets clients, the `mail_*` and `sheet_states` fixtures, Reminders due dates (fake client). Layer A §11.2 (incl. the subdomain test) and safety tests 15–18 on fakes. At the end of the step, with my OK, move the confirmed domains from `data/pending-jobs-exclusions.yaml` into `data/preferences.yaml` (`jobs.enabled: false` until step 7) and delete the pending file.
+  3. **The `jobs` session on fakes (AI):** `get_job_emails`, `get_job_rows`, `submit_job_updates` and their checks, the `jobs` prompt, the jobs step in the daily run, the brief's Jobs section and the plan's "Job actions" group. Then the jobs set, injection cases 9–12, failure case 9 and repeat case 3 (**ask first**, with the session count).
+  4. **Backfill on fakes:** `jobs backfill [--dry-run]`, resumable, the 3-day reminder rule. Layer A; one backfill eval case if the session path differs.
+  5. **Google login with three scopes:** `auth google` asks for `gmail.readonly` and `drive.file` with the calendar scope when jobs are on; the exact-set scope check (S-31); `doctor` lines. **I do:** enable the Gmail, Sheets and Drive APIs and add the two scopes to the consent screen; sign in again. **Live:** tokeninfo shows exactly the three scopes. No Gmail read, no Drive call.
+  6. **Real Sheets client:** `jobs setup` creates the sheet; codebase tests (RAW, own ID, Drive `trashed` only). **Live:** create the sheet, write one invented test row through the real client, I check it in the browser (plain text, hidden row ID, dropdowns, green rule, frozen header), then I delete the test row.
+  7. **Real Gmail client (read-only):** `integrations/gmail.py`, codebase test (S-25), header check. I put my real excluded senders in `data/preferences.yaml` first. **Live, one step at a time, counts only:** `jobs backfill --dry-run` (IDs and headers only: matching, excluded and session counts for 2 and 1 months, plus the job-word filter count for information; I choose, Q11) → the backfill (ask first, with the session count) → I check the sheet → one `run now`; Claude checks log counts only. Then the next scheduled mornings.
+  8. **Live rules check (a few days):** I mark a row In progress and another Done, delete one job reminder, and add a row by hand; the next runs show the expected reminder counts in the log.
+- **Installs:** none expected (`google-api-python-client` already covers Gmail, Sheets and Drive; HTML parsing uses the standard library). Ask if that changes.
+- **Must pass:**
+  - Layer A: EVALS §11.2 at 100%, safety tests 1–20, all earlier tests
+  - Layer B: jobs set targets (EVALS §11.3); injection 12/12 and failure on every run
+  - live: `doctor` Gmail and sheet OK with exactly three scopes; backfill dry run reads no email text; the backfill and one real run with expected counts; the step 8 rules check
+- **You do:**
+  - in Google Cloud: enable the Gmail, Sheets and Drive APIs; add `gmail.readonly` and `drive.file` to the consent screen
+  - run `assistant auth google` again (Google shows the unverified-app warning)
+  - put the real excluded senders in `data/preferences.yaml` (never in the repo)
+  - run `assistant jobs setup` and keep the sheet open in the browser
+- **Verify:** `uv run pytest` · `uv run python evals/run_evals.py --set jobs` · `uv run assistant doctor` · `uv run assistant jobs backfill --dry-run` · `uv run assistant run now --dry-run`
 
 ## 4. Decisions (2026-10-10)
 

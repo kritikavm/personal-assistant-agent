@@ -26,6 +26,7 @@ This document describes how the personal assistant agent limits what it can do. 
 - run shell commands, read or write arbitrary files, or access the web
 - use a paid API key, usage credits or another model
 - send data anywhere except Claude (via the Agent SDK) and Google Calendar (read-only)
+- *(M18, planned)* send, reply, draft, delete, label, archive or mark any email; open a link or attachment, or load an image; read Promotions, Social, Forums, Sent or excluded senders; open any Drive file except the job tracker sheet it created (§14)
 
 ### 1.1 Permission table by flow
 
@@ -225,7 +226,7 @@ All seven gaps from the first review are now applied to PRD.md and ARCHITECTURE.
 | 6 | OAuth client file location | `data/secrets/`, `600`, gitignored (S-10) |
 | 7 | SDK session transcripts | Resolved in M7: sessions run with `--no-session-persistence`; verified no transcript is written (S-16). |
 
-## 13. M17: Apple Notes inbox (built; live switch-over pending)
+## 13. M17: Apple Notes inbox (built, live since 2026-11-16)
 
 PRD §12 (S-21–S-24), ARCHITECTURE §13. Uses the PRD §12.7 decisions of 2026-10-30.
 
@@ -289,3 +290,75 @@ Note lines are my own writing, but can hold pasted text (a forwarded message, a 
 - ASI02: `get_inbox` read-only, run flow only.
 - ASI03: Notes Automation permission is broader than needed (macOS limit); narrowed by the single read-only script and its test.
 - §8 kill switch: also revoke Automation → Notes; `schedule uninstall` removes both LaunchAgents.
+
+## 14. M18: Gmail job tracker (designed, not built)
+
+PRD §13 (S-25–S-31), ARCHITECTURE §14. Uses the PRD §13.12 decisions of 2026-11-18.
+
+### 14.1 New permissions
+
+| | Today | M18 |
+|---|---|---|
+| Google scopes | `calendar.events.readonly` | + `gmail.readonly`, + `drive.file` (exactly these three) |
+| What Google allows | read calendar events | read **all** mail (every label and category); create files and open only files this app created |
+| What our code does | reads events | searches Primary + Updates minus excluded senders; reads plain text of the matches only; creates and edits one sheet |
+
+`gmail.readonly` is broader than needed (Google has no per-category or per-sender scope), so the narrowing is done by the search and code, and tested (§14.2). It can't send, change or delete mail in any case. `gmail.readonly` is a *restricted* scope: fine for an app in Testing with me as the only test user (D4); publishing would need Google's security assessment, which is out of scope.
+
+### 14.2 How read-only and minimal reading are enforced (Rule 1 extended)
+
+1. **Scope check:** tokeninfo must show exactly the expected scopes (S-31). `gmail.modify`, `gmail.send`, `gmail.compose`, `mail.google.com`, `spreadsheets`, `drive` or any other scope → the run is blocked, like a calendar write scope today.
+2. **Codebase tests:** Gmail only through `users().messages().list` and `users().messages().get` in `integrations/gmail.py`; no `send`, `drafts`, `modify`, `batchModify`, `trash`, `untrash`, `delete`, `batchDelete`, `insert`, `import_`, `labels`, `attachments`, `watch`, `stop`, `settings`, `threads`, `history`. Sheets only on the ID from `jobs.json`; `valueInputOption` only `"RAW"`. Drive only `files().get(fileId=<own>, fields="trashed")`.
+3. **Search first:** excluded senders and subject phrases, and the category and folder limits, are in the Gmail query, so Gmail doesn't return them.
+4. **Headers before bodies:** a second check on From and Subject drops anything that slipped through before its text is fetched. An excluded domain matches itself and **every subdomain** at a label boundary (`mail.example.com` and `a.b.example.com` for `example.com`; not `notexample.com` or `example.com.evil.net`). This check, not Gmail's `-from:`, is what guarantees subdomains are excluded. Its headers are held in memory only.
+5. **No links, attachments, images:** attachments have no fetch path (`attachments` is banned); HTML is parsed locally to text; URLs become `[link]` before Claude sees text; no HTTP library in the jobs code (codebase test); web tools stay off in every session.
+
+### 14.3 Untrusted email text (S-17, S-29)
+
+Email is the most hostile input so far: anyone can send me one. Treated like note lines and calendar titles, with tighter limits:
+
+- It reaches Claude only through `get_job_emails` in the separate `jobs` flow. The main daily session, `add` and `ask` never see it.
+- Claude can only label each email and propose short fields. Code checks every field (ARCHITECTURE §14.2) and fills sender, subject and dates from headers.
+- Claude can't change My action (only code sets To do, on a new action), delete or reorder rows, write outside its columns, create reminders directly, or reach Gmail, Drive or any file.
+- **Formula injection:** every cell is written `RAW`, and values starting with `=`, `+`, `-` or `@` get a leading `'` (Q13), so a subject like `=IMPORTXML(...)` stays text, also after a hand edit or a CSV export.
+- **Reminder spam:** a fake "please send your details" email could create a row and reminders. Limits: a `direct` email marked suspicious gets none; reminders are two a day per row and stop when I mark Done; the brief lists every new action row. Residual risk accepted.
+- **Phishing:** links are removed, so a reminder or sheet cell never carries a link to click.
+
+**Residual risk:** an injected email can at most add a misleading row or comment, or a reminder I then mark Done. It can't send mail, read other mail, open links or touch other files.
+
+### 14.4 Privacy changes
+
+- **To Claude:** cleaned text of matching emails, in the daily run and the backfill only. Excluded senders never.
+- **Logs:** counts and status codes only; no Gmail IDs, subjects, names or text (S-30).
+- **On disk:** `data/jobs.json`: Gmail message and thread IDs, row IDs and their origin, the last read time; no email text, names or addresses. No email is ever saved.
+- **In Google Drive:** the sheet holds companies, job titles, sender names, subjects and short comments.
+- **In iCloud:** job reminder titles hold a company or sender name and a short comment (S-14 exception, as for the plan).
+- **The repo is public:** the real excluded-sender list lives only in `data/preferences.yaml` (Q1); docs, fixtures and tests use invented domains.
+
+### 14.5 Permission table changes (§1.1)
+
+| Tool or action | `run` | `jobs` (new) | `add` | `ask` |
+|---|---|---|---|---|
+| `get_job_emails` | ❌ | ✅ | ❌ | ❌ |
+| `get_job_rows` | ❌ | ✅ | ❌ | ❌ |
+| `submit_job_updates` | ❌ | ✅ | ❌ | ❌ |
+| Gmail read, Sheets read (plain code) | ✅ before the `jobs` session | — | ❌ | ❌ |
+| **Code writes afterwards** | + sheet cells (own columns, My action → To do on a new action), `jobs.json`, job reminders | — | unchanged | unchanged |
+| **Step limit** | 15 | 6 | 6 | 10 |
+
+### 14.6 New safety tests (to add to §7 when built)
+
+15. **Gmail read-only:** the codebase test in §14.2 passes; a fake Gmail client records only `list` and `get` calls in every flow, including backfill.
+16. **Excluded senders never fetched:** the built query excludes each listed domain and phrase; the header check excludes each domain and its subdomains (one, two and three labels deep, any case, trailing dot) and keeps look-alikes (`notexample.com`, `example.com.evil.net`); an excluded message that a fake search still returns is dropped after headers, its text is never requested, and it reaches no session, cell, log or file.
+17. **No links or attachments:** cleaned text has no URL; a message with attachments and remote images triggers no fetch; no HTTP library imported.
+18. **Sheet scope:** only the stored sheet ID is used; every write is `RAW`; formula-looking values are stored with the `'` prefix; the agent never writes My action except To do on a new action, and never deletes a row.
+19. **Scopes exact:** a token with any extra Google scope blocks the run.
+20. **Email injection:** the injection cases in EVALS §11 pass on every run.
+
+### 14.7 OWASP mapping changes (§10)
+
+- ASI01 / ASI06: email text added to untrusted data; separate session; code-checked results.
+- ASI02: `jobs` tools read-only except one `submit_*`; no web.
+- ASI03: `gmail.readonly` reads more than needed (Google limit); narrowed by the search, the header check and tests. `drive.file` limits Drive to the one sheet.
+- ASI05 (unexpected code execution): formula injection handled by `RAW` + prefix.
+- §8 kill switch: `jobs.enabled: false`; revoke the app in my Google account.

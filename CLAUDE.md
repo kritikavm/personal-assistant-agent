@@ -11,12 +11,13 @@ A local personal assistant agent for one user on one Mac, built with the Claude 
 - [ARCHITECTURE.md](ARCHITECTURE.md): components, tools, flows, failure paths, folder plan
 - [SECURITY.md](SECURITY.md): permission model, guardrails, prompt injection, safety tests
 - [EVALS.md](EVALS.md): test layers, fixtures, eval sets, targets, scoring, results
-- [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build rules and milestones M0–M16
+- [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): build rules and milestones M0–M18
 - [docs/SESSION_LOG.md](docs/SESSION_LOG.md): dated log of sessions, newest first
 
 ## Non-negotiable rules
 
 1. **Google Calendar is read-only.** Use only the `calendar.events.readonly` OAuth scope, check it at startup, and write no calendar write code. The only writes allowed: the local task files, the agent's own `data/` files, and the Reminders list "Agent Reminders". Never touch any other list.
+   - *M18 (designed, not built):* Gmail is read-only too (`gmail.readonly`; only `messages.list`/`get`): never send, reply, draft, delete, label, archive or mark read; no links, attachments or images; excluded senders are excluded in the search itself. The one extra write is the job tracker Google Sheet the agent creates (`drive.file`, cells `RAW`, its own columns only). Scopes must be exactly calendar + `gmail.readonly` + `drive.file`.
 2. **Zero additional AI cost.** Use the Claude subscription via the Agent SDK only. No API key, no usage credits, no other paid model. Refuse to start if a billing credential is present. If usage is unavailable, stop with a clear error. Never fall back.
 
 ## How we work
@@ -98,9 +99,11 @@ A local personal assistant agent for one user on one Mac, built with the Claude 
 
 - **M17 · Notes inbox (Phase 2)** done (live since 2026-11-16, wrapped up 2026-11-18): steps 1–2 committed (2026-11-02); step 3 (daily run with the inbox, on fakes) committed 2026-11-12 after review; step 5 (real read-only Notes reader, live read ok) 2026-11-12; step 4 (`check urgent`, `inbox accept-removals`, checks LaunchAgent, Q13, on fakes) committed 2026-11-13; step 6 part A (switch-over code on fakes: Phase 1 run removed, `run_m17` → `run`, real Notes client in the CLI, old preference keys ignored with a `doctor` warning, `doctor` count of old `[pa:]` items, extras eval retired, daily eval checks rewritten) built 2026-11-13 (evals 18/18); dry-run review fixes (late plan skip, bills rule, open-tasks sentence, calendar events in a Schedule group with no timed reminders) committed `e7e7c64`, 35 eval sessions passed; part B live: real run `ok`, checks job under launchd read Notes and completed both test lines, scheduled runs on 11-17 and 11-18 `ok`, old `[pa:]` items and preference lines deleted, `doctor` all OK.
 
+- **M18 · Gmail job tracker (Phase 3)** designed 2026-11-18 (docs only, no code): PRD §13, ARCHITECTURE §14, SECURITY §14, EVALS §11, IMPLEMENTATION_PLAN M18 (8 steps). Decisions PRD §13.12 Q1–Q17 made 2026-11-18 (Q4 no job-word filter, Q11 backfilled blanks not flagged, Q14 one Tab 2 row per thread). The real excluded-sender list goes only in `data/preferences.yaml` (public repo); until step 2 it waits in the gitignored `data/pending-jobs-exclusions.yaml`. No real Gmail or Drive access until step 5 onwards, each live step asked first.
+
 **Next step**
 - **V1 published** (2026-10-22): https://github.com/kritikavm/personal-assistant-agent (public).
-- Next: decide the two M17 open items below · demo video (`docs/demo.md`, fixtures only) · 7-day live validation (`docs/validation.md`) · full eval rerun (M16, 72 sessions; ask first) · CI (pytest + gitleaks on GitHub Actions). Marker format is a Phase 2 item (PRD §11).
+- Next: the two M17 open items below · then M18 step 2 (ask first) · demo video (`docs/demo.md`, fixtures only) · 7-day live validation (`docs/validation.md`) · full eval rerun (M16, 72 sessions; ask first) · CI (pytest + gitleaks on GitHub Actions). Marker format is a Phase 2 item (PRD §11).
 
 ## Open issues / verify during build
 

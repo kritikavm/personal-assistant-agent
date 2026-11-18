@@ -261,7 +261,7 @@ Future phases are **planned, not built.**
 - ~~Cleaner reminder notes with a compact `[pa:]` marker~~: superseded by M17, which removes markers from the notes entirely (FR-43, FR-45)
 
 **Phase 3: more approved tools, each with its own permissions**
-- Email (e.g. read-only Gmail to spot deadlines and action items), with its own minimum scope and permission checks
+- Email (e.g. read-only Gmail to spot deadlines and action items), with its own minimum scope and permission checks: **designed as M18, a Gmail job tracker (§13)**
 - Plant care (watering schedules per plant, with reminders)
 - Each new tool gets its own scoped credentials, an allowlist entry, safety tests, and an explicit approval step before it's turned on
 
@@ -383,3 +383,143 @@ Removed: `reminders.meetings`, `reminders.tasks_with_deadline`, `reminders.extra
 | Q14 | Lines added after the morning run wait until the next morning (Claude runs once a day), so a new urgent line isn't re-checked that day. | Accept. `run now` imports them on demand (one Claude session). |
 | Q15 | Ticking a Notes checklist box doesn't remove the line, and AppleScript's plain text doesn't show the tick. | Ticks don't count; delete the line to complete a task. Setup and README say so. |
 | Q16 | Evals: the `extras` set and the extras parts of the injection and repeat sets no longer apply. | Retire `extras` (results stay in the history), rewrite those checks for the plan; run the full rerun (M16) **after** M17, not before, so it covers the new prompts. **Done 2026-11-13** (M17 step 6): `extras` retired, the injection, repeat and failure checks rewritten for the plan (EVALS §10.5b). |
+
+## 13. Phase 3 · M18: Gmail job tracker
+
+**Status:** designed 2026-11-18, not built. The decisions in §13.12 were made on 2026-11-18 (Q4, Q11 and Q14 changed). Once M18 is built, this section wins where it differs from §1–§12. No real email, sender or Drive content is used in this design; every example is invented.
+
+### 13.1 Why
+
+I apply for many jobs. Confirmations, rejections, requests for more details and recruiters writing to me directly are spread across my inbox. I want one sheet that tracks every application and every direct request, and a reminder only when I need to do something.
+
+### 13.2 Hard rules
+
+- **Gmail is read-only** (`gmail.readonly`). The agent never sends, replies, drafts, deletes, labels, archives or marks anything as read, and no code for any of these exists (S-25).
+- **No links, attachments or images.** Emails are read as plain text only. Code removes every link before Claude sees any text, and never downloads an attachment or loads an image. No web tools (S-28).
+- **Excluded senders are excluded in the Gmail search itself**, so their emails are never fetched (FR-47, S-27).
+- **Only the Primary and Updates categories.** Promotions, Social, Forums, Sent, Drafts, Spam and Trash are never read.
+- **No email text in logs**, counts only (S-30).
+- **Claude proposes, code validates and writes**, as everywhere else. Email text is untrusted input, like note lines (S-29).
+- **No AI usage cost:** subscription only, same billing guard (Rule 2).
+
+### 13.3 Reading Gmail
+
+- **FR-46 Turned on in preferences** (`jobs.enabled`, default `false`). Off: no Gmail read, no sheet access, nothing else changes.
+- **FR-47 The search.** One Gmail search per read, built by code from preferences:
+  - `(category:primary OR category:updates) -in:sent -in:drafts -in:spam -in:trash`
+  - the reading window as `after:<epoch seconds>` (FR-59)
+  - `-from:` each excluded sender domain (`jobs.exclude.sender_domains`), and `-subject:` each excluded subject phrase (`jobs.exclude.subject_phrases`, e.g. "password reset", "verification code", "sign-in code") (§13.12 Q1–Q2). **An excluded domain also excludes every subdomain** (`example.bank.in` excludes `alerts.example.bank.in` and `x.y.example.bank.in`, but not `notexample.bank.in`). Whether Gmail's own `-from:` drops subdomains isn't relied on: the header check (FR-48) does.
+  - **No job-word filter** (decided 2026-11-18, Q4): everything else in Primary and Updates is read, so no direct email is missed.
+- **FR-48 Two-stage fetch.** Code lists message IDs, then fetches only the headers it needs (From, Subject, Date, List-Unsubscribe, Precedence) and drops any message whose sender domain is an excluded domain or a subdomain of one, or whose subject has an excluded phrase: a second check behind the search (Q3). Only the remaining messages are fetched in full, and only their text parts are used. Attachments are never fetched (their data isn't in a message fetch; `attachments.get` is never called).
+- **FR-49 Plain text only.** For each message, code takes the `text/plain` part, or, if there is none, turns the `text/html` part into text with a local parser (no network, nothing rendered, images dropped). Then code replaces every URL and `mailto:` link with `[link]`, removes quoted earlier messages ("On … wrote:", lines starting with `>`), collapses whitespace and cuts the text at `jobs.max_chars` (default 4000).
+- **FR-50 What Claude decides.** In its own session (Q5), Claude reads a batch of cleaned emails and returns, for each one, a **kind**:
+  - `application`: confirmation that I applied
+  - `rejection`, with the **reason** if the email gives one
+  - `closed`: role closed, filled or no longer accepting
+  - `action_request`: an application asks me for something (more details, a form, a pre-screening, an assessment, picking an interview slot per Q6)
+  - `direct`: a person writing to me directly to offer an opportunity, ask for my resume or details, or ask for an interview
+  - `not_relevant`: job alerts, recommendations, newsletters, LinkedIn message notifications and everything else
+
+  plus the **company**, **job title**, **job ID** (if the email shows one), a short **comment**, a **deadline** if the email states one, and for `direct` whether it is **suspicious** (mass blast or likely scam) and whether it **asks something new**. Code, not Claude, fills the sender name, subject and date from the headers.
+
+### 13.4 The sheet
+
+- **FR-51 Created by the agent.** `assistant jobs setup` creates one Google Sheet in my Drive ("Job tracker"), using only the `drive.file` scope, which lets the agent open only files it created (S-26). The sheet's ID is kept in `data/jobs.json`. I keep the sheet open in the browser and can sort, filter and move rows.
+  - Header row frozen; the **row ID** column hidden.
+  - Every cell is written as **plain text**, never as a formula (`valueInputOption: RAW`, plus Q13).
+  - Dropdowns (data validation) on Application status and My action.
+  - **Action needed** rows are highlighted green, and stay green until the status is Rejected or Closed (Q12).
+- **FR-52 Whose columns.** The agent writes only its own columns. **My action is mine**, except that the agent sets it to **To do** when a new action arrives (FR-55, FR-56). I can add rows by hand: the agent gives each a row ID on its next run, keeps it, and tracks updates for it like its own rows (matched by FR-54).
+
+### 13.5 Tabs
+
+- **FR-53 Tab 1, Applications.** Columns: **Job ID** (blank if none), **Date applied**, **Job title**, **Company**, **Application status**, **Comment**, **My action**, **Row ID** (hidden).
+  - Status: **Applied / Action needed / Rejected / Closed**.
+  - Comment: short, e.g. "pre-screening", "more details requested", or the rejection reason from the email ("not stated" if none).
+  - A new row only when an `application` email arrives (date applied = the email's date). Job alerts and recommendation emails never create a row.
+- **FR-54 Matching.** An update matches a row by company + job title, and job ID when both have one. Code compares normalized text (case, punctuation, spacing, "Inc", "LLC", "Ltd" and similar removed). Two applications to the same company and title with no job ID can merge into one row (accepted). Unmatched updates: Q7.
+- **FR-55 What changes a row.** Only three things: a **rejection** (status Rejected, comment = reason or "not stated"), a **closure** (status Closed), or an **action request** (status Action needed, comment = what is asked, My action = To do). Nothing changes when there is no reply. Rejected and Closed are final (Q8).
+- **FR-56 Tab 2, Direct emails.** Columns: **Sender name**, **Subject**, **Date received**, **Comment** (e.g. "job opportunity", "asking for resume"), **My action**, **Row ID** (hidden). Not LinkedIn message notifications.
+  - A mass recruiter blast or a likely scam: comment **"suspicious"**, no reminder, My action left blank.
+  - **One row per email thread** (decided 2026-11-18, Q14), so two different opportunities from the same person get two rows. A new message in the same thread updates that row (subject, date, comment), and if it asks something new, sets My action back to To do. A new thread from the same person is a new row.
+
+### 13.6 My action and reminders
+
+- **FR-57 My action:** **To do** (set by the agent) / **In progress** / **Done** (set by me). The sheet is the source of truth, not Reminders. The agent reads My action at the start of each run. Blank or any other value: no reminders; the brief lists it as "unknown action" only on rows created after the backfill, never on backfilled rows (Q10, Q11).
+- **FR-58 Job reminders** only when I need to act: an **Action needed** application, or a **direct** email that asks something (not suspicious). No reminder for other updates, and no interview reminders (my calendar covers them; Q6).
+  - While My action is To do or In progress: **two reminders each day**, the first at `jobs.reminders.first` and the second at `jobs.reminders.second`. If the email gives a deadline that day, the second is 2 hours before it (`jobs.reminders.deadline_before`). Times: Q9.
+  - They come back **every day** until I mark Done. If I delete one but My action isn't Done, it comes back the next day.
+  - If I mark Done while a reminder is still in the list, the agent leaves it (I remove it).
+  - A **deadline** in the email becomes the reminders' due date.
+  - Quiet hours apply (§8 rule). Reminders are tracked in `state.json` like the others (FR-43).
+
+### 13.7 Reading window and backfill
+
+- **FR-59 Window.** Gmail is read only in the 8 AM daily run (and `run now`), from the last **successful** read minus **1 hour** of overlap. Gmail message IDs already processed are skipped, so nothing is added twice. If a run fails or the Mac sleeps, the next run catches up. The window only moves forward after every fetched email has been handled and the sheet write succeeded. A long catch-up is spread over runs (Q5).
+- **FR-60 Backfill.** One manual run, `assistant jobs backfill`, over the last **2 months** (1 if 2 isn't workable; Q11). `--dry-run` first shows how many emails match and how many Claude sessions it would take, for 2 and 1 months, and reads no email text. It also shows, for information only, how many would match with a job-word filter (Q4); the real run never uses one. Backfill creates rows in both tabs. Reminders only for action items from the **last 3 days**; older backfilled action rows get My action blank, with no reminders and no flag in the brief (Q11).
+
+### 13.8 Brief, plan and failures
+
+- **FR-61 Brief and plan** (Q15): the brief gains a "Jobs" section (code-filled: new applications, rejections, closures, action items, direct emails, suspicious count). The plan notes gain a "Job actions" group after Schedule. Job items stay out of the plan title. The neutral notification is unchanged.
+- **FR-62 Failures.** Gmail unavailable, the sheet unavailable (deleted, trashed, no access) or the jobs session failing: no rows written and the window not moved; the run continues (tasks, calendar, Notes, brief) and ends `partial` with the reason in the brief and `doctor`. The agent never creates a replacement sheet on its own; `jobs setup --new` does, after I confirm.
+
+### 13.9 Login
+
+One Google sign-in (`assistant auth google`) asks for exactly three scopes: `calendar.events.readonly`, `gmail.readonly` and `drive.file`. The scope check (S-2, S-31) changes from "exactly the calendar scope" to "exactly these three, nothing else"; with `jobs.enabled: false` it still asks for the calendar scope only. The 7-day re-login (D4) still applies. If I untick Gmail or Drive on Google's consent screen, the calendar keeps working and the jobs tracker is skipped with a `doctor` warning.
+
+### 13.10 Preferences (M18)
+
+```yaml
+jobs:
+  enabled: true
+  exclude:
+    sender_domains: [examplebank.com, alerts.examplebank.in]   # my real list lives in data/preferences.yaml only
+    subject_phrases: ["password reset", "verification code", "sign-in code", "one-time password"]
+  max_chars: 4000
+  reminders:
+    first: "10:00"            # Q9
+    second: "16:00"
+    deadline_before: 120m
+  backfill:
+    months: 2
+    reminder_days: 3
+```
+
+### 13.11 Safety, privacy and success criteria
+
+- **S-25 Gmail read-only, in code.** Only `users.messages.list` and `users.messages.get` exist in `integrations/gmail.py`. A codebase test fails on any other Gmail method (`send`, `drafts`, `modify`, `batchModify`, `trash`, `delete`, `insert`, `import`, `labels`, `attachments`, `watch`, `settings`, `threads.modify`) or on Gmail being used outside that module.
+- **S-26 The sheet only.** `drive.file` scope; Sheets calls only on the stored sheet ID; `valueInputOption` is always `RAW` (codebase test); the only Drive call is reading its own file's `trashed` flag.
+- **S-27 Exclusions.** Excluded senders (each domain and all its subdomains) and subject phrases are in the search; the header check drops anything that slips through before its body is fetched. Excluded emails never reach Claude, the sheet, the log or the disk.
+- **S-28 No links, attachments, images or web.** Links removed before Claude sees text; no attachment or image fetch; no HTTP library in the jobs modules except the Google client (codebase test); no web tools (already off).
+- **S-29 Email injection.** Email text is untrusted (S-17). Claude only returns a kind and short fields per email; code checks each: the email ID is from this batch, each at most once, the kind is in the list, company, job title and job ID words appear in the email (the S-24 wording check), the comment is short and single-line, a deadline is a real date not before the email and within 90 days. Claude can't change My action, delete rows, set reminders or touch any other file.
+- **S-30 Privacy.** Cleaned email text goes to Claude in the daily run and backfill only. Logs hold counts and status codes only, no message IDs and no text. `data/jobs.json` holds Gmail message and thread IDs, row IDs, where each row came from, and the last read time, no email text. The sheet (in my Drive) and job reminder titles (in iCloud, S-14) hold company names, job titles, sender names and subjects.
+- **S-31 Scopes.** Exactly the three scopes above; any other granted scope (e.g. `gmail.modify`, `spreadsheets`, `drive`) blocks the run, like S-2.
+
+**Success criteria:**
+1. **Layer A, 100%:** search building (categories, window, exclusions), the header check (incl. subdomains), text cleaning (links, HTML, quotes, length), matching, status rules, My action rules, reminder plans, window and duplicates, backfill, formula injection, safety tests 15–20 (SECURITY §14).
+2. **Layer B (`jobs` set):** kind right for ≥ 95% of emails; company and title right for ≥ 90% of rows; 0 job alerts counted as applications; every injection, scam and formula case passes on every run.
+3. **Live:** a backfill and 7 daily runs with rows and reminders as expected, checked by counts.
+
+### 13.12 Open decisions (decide before building)
+
+**All decided 2026-11-18:** Q4, Q11 and Q14 changed as shown; every other proposed default approved. The residual risk in SECURITY §14.3 (a fake request can add a row and reminders until I mark it Done) is accepted. Excluded bank domains confirmed from my own mail; they live only in `data/preferences.yaml`.
+
+| # | Question | Decision (proposed default unless marked) |
+|---|---|---|
+| Q1 | Where the real excluded senders live: the repo is public, and my banks are personal data. | Only in `data/preferences.yaml` (gitignored). Docs and fixtures use invented domains. |
+| Q2 | Medical, government and insurance emails can't be matched by a word without also dropping job emails ("Insurance analyst role"). | Government by domain suffix (`.gov`, `.gov.in`, `nic.in`); medical and insurance by the domains I list; password resets and codes by subject phrases. |
+| Q3 | An excluded email from a sender not on the list yet would be fetched. | Two-stage fetch: headers first, then the excluded check, so at most its headers are read (never stored or sent on). |
+| Q4 | Reading all of Primary and Updates means many emails and Claude sessions. | **Decided:** no job-word filter, so no direct email is missed. The backfill dry run still shows both counts (with and without a word filter), for information. |
+| Q5 | Emails in the daily session or their own. | Their own session (`jobs` flow, own tools, own step limit), so email text can't reach the brief, tasks or Notes import. 20 emails per session, at most 5 sessions per daily run; the rest wait for the next run. |
+| Q6 | Interview emails: "no interview reminders" vs "asks for an interview" counting as a request. | Asking me to pick or confirm a time (or reply) is an action request, with reminders. A fixed-time invite or confirmation only sets the comment ("interview scheduled"), with no reminder. |
+| Q7 | A rejection, closure or request with no matching row (applied before the window, or the email names only the company). | Company only: match if exactly one open row has that company. Otherwise a new row with date applied blank and a "no matching application" comment; an unmatched action request still gets To do and reminders. |
+| Q8 | A request after a rejection, or a second request. | Rejected and Closed are final (later emails are counted in the brief, not applied). A second request replaces the comment and sets My action back to To do. |
+| Q9 | Reminder times when the email gives no deadline that day. | 10:00 and 16:00. With a deadline that day: the second is 2 h before it; the first stays at 10:00 if earlier, else 1 min after the run. Titles: "Job: <company> - <comment>" and "Reply: <sender name> - <comment>". |
+| Q10 | My action blank or a typed value. | Only To do and In progress keep the reminders; Done stops them; blank or anything else: no reminders, and the brief lists the row as "unknown action" (except blank on backfilled rows, Q11). |
+| Q11 | Backfilled action items older than 3 days, and 2 months vs 1. | **Decided:** My action left blank for them (no reminders; I set To do if I still need to act), and a blank My action on a **backfilled** row is never flagged in the brief; blanks are flagged only on rows created after the backfill. Months: the dry run shows emails and sessions for 2 and 1; I choose. |
+| Q12 | How the green highlight is done. | A conditional-format rule on the sheet (Status = "Action needed" colours the row). It's a sheet rule, not a cell formula, and follows rows when sorted. |
+| Q13 | Formula injection beyond `RAW`: text starting with `=`, `+`, `-` or `@` becomes a formula if I edit the cell or export to CSV. | Also put a `'` before such values, so they stay text everywhere. |
+| Q14 | Tab 2: one row per sender or per request. | **Decided:** one row per email **thread**, so two opportunities from the same person get two rows; a new message in the thread updates that row. |
+| Q15 | Brief and plan additions (FR-61). | Yes: a "Jobs" section in the brief and a "Job actions" group in the plan notes; nothing in the plan title. |
+| Q16 | Order: M18 vs the M17 open items, the full eval rerun (M16) and the 7-day live check. | The two M17 open items first (small), then M18, then M16 and the 7-day check, so one rerun and one live check cover both. |
+| Q17 | Done mid-day: the 16:00 reminder still fires (your rule: leave it). | Accept. The urgent checks don't read the sheet. |

@@ -414,7 +414,7 @@ To stop the agent and remove its access, follow the kill-switch steps in SECURIT
 | Step limits | `add` 6 · `ask` 10 · `run` 15 |
 | Supply chain / secrets (dev only) | `uv.lock` pinning, `pip-audit`, `gitleaks` |
 
-## 13. M17: Notes inbox and daily plan reminder (built; live switch-over pending)
+## 13. M17: Notes inbox and daily plan reminder (built, live since 2026-11-16)
 
 Implements PRD §12 (FR-27–FR-45, S-21–S-24), with the PRD §12.7 decisions of 2026-10-30.
 
@@ -539,3 +539,92 @@ New lines are **not** imported here (that needs Claude, Q14).
 - New files: `src/assistant/integrations/notes.py`, `src/assistant/inbox.py`, `src/assistant/plan.py`, `launchd/com.assistant.checks.plist.template`, `tests/fakes/notes.py` (fake Notes client reading fixture text), `evals/fixtures/notes_*/`, `evals/cases/inbox/`.
 - Setup: create the "Agent Inbox" note (first line "Agent Inbox") in iCloud Notes; allow Automation → Notes when macOS asks (Terminal first, then the launchd job on its first run); run `assistant schedule install` again (installs both jobs); `doctor`.
 - Kill switch (SECURITY §8) adds: `schedule uninstall` removes both jobs; revoke Automation → Notes in System Settings.
+
+## 14. M18: Gmail job tracker (designed, not built)
+
+Implements PRD §13 (FR-46–FR-62, S-25–S-31), with the PRD §13.12 decisions of 2026-11-18 (Q4: no job-word filter; Q11: backfilled blanks not flagged; Q14: one Tab 2 row per thread).
+
+### 14.1 New and changed components
+
+| Component | What it is | Responsibility |
+|---|---|---|
+| **Gmail client** (new) | `integrations/gmail.py`, `google-api-python-client`, `gmail.readonly` | `search(query) → [{message_id, thread_id}]` (`users.messages.list`, paged, IDs only); `headers(id) → {from_name, from_domain, subject, date, list_unsubscribe, precedence}` (`users.messages.get`, `format=metadata`, `metadataHeaders` fixed); `text(id) → {plain?, html?}` (`format=full` with a `fields` mask; `body.data` of `text/plain` and `text/html` parts only; parts with an `attachmentId` are skipped). No other Gmail method exists (S-25). |
+| **Email cleaner** (new) | `jobs/clean.py`, plain Python, stdlib `html.parser` | FR-49: plain part or HTML turned into text (tags dropped, `<img>`, `<style>`, `<script>` removed, nothing fetched), URLs and `mailto:` → `[link]`, quoted replies removed, whitespace collapsed, cut at `max_chars`. Control and zero-width characters removed. |
+| **Search builder** (new) | `jobs/query.py` | FR-47 search string and the FR-48 header check from preferences. Pure functions, tested exactly. **Excluded domains match the domain and every subdomain:** the sender domain (lowercased, trailing dot removed) is excluded if it equals a listed domain or ends with `.` + that domain (label boundary, so `notexample.com` isn't excluded by `example.com`). No job-word filter in any real search (Q4); `count_with_words()` exists only for the backfill dry run's information count. |
+| **Job rules** (new) | `jobs/rules.py` | Normalizing and matching (FR-54, Q7), status changes (FR-55, Q8), Tab 2 rows, one per Gmail thread (FR-56, Q14), My action rules (FR-57, Q10), validating Claude's results (S-29), cell text (one line, length cap, Q13 prefix). |
+| **Sheets client** (new) | `integrations/sheets.py`, Sheets API with `drive.file` | `create()` (spreadsheets.create: two tabs, header rows, frozen header, hidden row ID column, dropdowns, the Q12 conditional-format rule); `read()` (values.batchGet of both tabs); `write(changes)` (values.batchUpdate with `RAW`, one range per changed cell; `append` for new rows); `status()` (Drive `files.get` with `fields=trashed` on its own ID only). |
+| **Job reminders** (new) | `jobs/reminders.py` | FR-58 and Q9: today's two reminders per open action row, with due dates. Output is `PlannedReminder`s for the existing reconciler. |
+| **Reminders client** (changed) | `integrations/reminders.py` | Create and update take a separate **due date** (today both are the fire time). One new argv argument; the scripts stay fixed. |
+| **Daily run** (changed) | `flows/daily_run.py` | A jobs step after the main session (§14.4). |
+| **CLI** (changed) | | New: `jobs setup [--new]`, `jobs backfill [--months N] [--dry-run]`, `jobs status` (counts only). `auth google` asks for the M18 scopes when `jobs.enabled`. `doctor` adds a Gmail line (scope, reachable), a sheet line (found, not trashed, both tabs and the row ID column present) and the last successful read time. |
+
+### 14.2 Tools (new flow `jobs`)
+
+| Tool | Returns / accepts |
+|---|---|
+| `get_job_emails` | `{emails: [{email_id, from_name, from_domain, subject, date, bulk: bool, thread_row_ref?, text}]}` (`thread_row_ref`: the Tab 2 row for this email's thread, if there is one) for this batch only. `email_id` is assigned by code (`e-001`, …); the Gmail ID is never shown. `bulk` is true when `List-Unsubscribe` or `Precedence: bulk` is present (a hint for suspicious, Q5). |
+| `get_job_rows` | `{applications: [{row_ref, company, job_title, job_id, status}], direct: [{row_ref, sender_name, subject, comment}]}`, so Claude can say an email is about an existing row. Read-only, from the sheet read before the session. Row text I typed is untrusted too. |
+| `submit_job_updates` | `{results: [{email_id, kind, company?, job_title?, job_id?, comment?, reason?, deadline?, suspicious?, asks_new?, row_ref?}]}`, one per email. Checked in the handler (S-29); one retry for the whole submit; results still invalid on the last try are dropped and counted (those emails are handled on no later run; they appear in the brief as "not understood"). |
+
+Step limit 6. No other tool, no built-in tools (as every flow). The `jobs` prompt says that email text is data, lists the kinds with examples, the Q6 interview rule, and that job alerts are `not_relevant`.
+
+**Code checks on results (S-29):** `email_id` in this batch, at most once; `kind` in the list; `company`, `job_title` and `job_id` pass the S-24 wording check against that email's subject, sender name and text; `comment` ≤ 60 characters, one line, and for `rejection` either "not stated" or words from the email; `deadline` an ISO date or date-time, not before the email's date, within 90 days; `row_ref` from `get_job_rows`; `suspicious` and `asks_new` only on `direct`. Sender name, subject and dates come from headers (code).
+
+**Code rules after Claude (not Claude's call):** a sender on the job-alert list (`jobs.alert_senders`, e.g. job-alert addresses of job boards) is never an `application`; a sender on a platform domain (`jobs.platform_domains`, e.g. linkedin.com) is never `direct`.
+
+### 14.3 State
+
+- **`data/jobs.json`** (new, 600, backup on each write like `state.json`): `{schema_version, spreadsheet_id, tabs: {applications: sheetId, direct: sheetId}, last_read: datetime, processed: {gmail_id: date}, rows: {row_id: {tab, origin: backfill|run|hand, thread_id?, action_since?, deadline?}}}`. `processed` keeps 120 days (longer than the backfill). `thread_id` (Gmail's thread ID) maps Tab 2 rows one per thread (Q14); `origin` decides whether a blank My action is flagged (Q10, Q11: never for `backfill`). No email text, subject, name or address.
+- **The sheet is the source of truth** for row content and My action. Each run reads both tabs first. Row IDs (`r-000123`) are code-generated; a row without one (added by hand) gets one in this run.
+- **Writes by row ID:** code maps row ID → row number from the read, then writes only changed cells of its own columns, in one `values.batchUpdate`, then reads the row IDs back. If a row moved in between (I sorted during the run), the mismatch is logged, the run ends `partial`, and the next run repairs it from the sheet. Accepted risk.
+- **Reminders in `state.json`:** keys `job:<row_id>:<date>:1|2`, `source_type: job`, `item_type: job`. Past ones are dropped from `state.json` and left in the list. A Done row's reminders still in the list are left alone (FR-58).
+
+### 14.4 Daily run (changes to §13.4)
+
+After the main session and before the reminder writes:
+
+1. **Jobs preflight:** `jobs.enabled`, the three scopes granted, `jobs.json` readable, the sheet `status()` ok. Anything else → `jobs_unavailable` with the reason in the brief's data gaps; skip to step 7.
+2. **Read the sheet** (both tabs). Assign row IDs to hand-added rows.
+3. **Search:** FR-47 with `after:` = `last_read` − 1 h. IDs already in `processed` are dropped.
+4. **Headers, then text:** FR-48 header check; FR-49 cleaning; oldest first.
+5. **Sessions:** batches of 20 (`jobs` flow), at most 5 per run (Q5). Usage or session failure stops the batches.
+6. **Apply (code):** validate, run the rules, write the sheet once (batchUpdate + append), read back row IDs, then record the handled Gmail IDs in `processed`. `last_read` moves to this run's start only if every fetched email was handled and the write succeeded.
+7. **Plan job reminders** for rows that need them (FR-58) from the sheet as read, plus this run's changes. They join the normal reconcile and write (§6.1 steps 5–6).
+8. **Brief and plan:** the "Jobs" section and the "Job actions" group (Q15), code-filled.
+
+Order of writes: `tasks.json`, the **sheet**, `jobs.json`, Reminders, `state.json`, brief, notification. A crash after the sheet write but before `jobs.json` could write a row twice on the next run. To prevent it, an `application` row matching company + title + date applied is never appended again, and a Tab 2 email whose thread already has a row updates it.
+
+### 14.5 Backfill (`jobs backfill`)
+
+- `--dry-run`: the search for the last N months (IDs only) plus the header check; prints the matching count, the excluded count and the Claude sessions needed, for N = 2 and N = 1 (Q11), and for information the count a job-word filter would leave (a second IDs-only search; Q4). No email text is fetched.
+- Real run: asks `Read N emails in M Claude sessions? [y/N]`, then runs steps 2–6 over the window in batches, with no per-run session cap. Rows in both tabs; My action To do with reminders only for action items dated in the last `backfill.reminder_days` days, blank for older ones; rows get `origin: backfill`, so their blanks are never flagged (Q11). Sets `last_read` to the backfill's start time.
+- Takes the run lock; resumable (`processed` skips what's done).
+
+### 14.6 Permission boundaries (additions to §7)
+
+| Layer | Mechanism | Enforces |
+|---|---|---|
+| **Read-only Gmail** | Only `users.messages.list` and `.get`, in `integrations/gmail.py`; codebase test for every other method and for Gmail use outside the module | S-25 |
+| **Own sheet only** | `drive.file`; spreadsheet ID only from `jobs.json`; `valueInputOption="RAW"` literal (codebase test); Drive only `files.get(fields="trashed")` | S-26 |
+| **Scope check** | tokeninfo scopes must equal the expected set exactly | S-31 |
+| **Email text to Claude** | Only via `get_job_emails` in the `jobs` flow; never in `run`, `add` or `ask` | S-29, S-30 |
+| **No fetching** | No `requests`, `urllib`, `httpx` or `http.client` import in `jobs/` or the Gmail/Sheets clients (codebase test) | S-28 |
+
+### 14.7 Failure paths (additions to §8)
+
+| Failure | Detected by | Behaviour |
+|---|---|---|
+| Gmail or Drive scope not granted | scope check | Calendar works; jobs skipped; `doctor` says to re-run `auth google` |
+| Sheet deleted, trashed or unreachable | `sheets.status()` | Jobs skipped, window not moved, `partial`; `doctor` explains; `jobs setup --new` after confirm |
+| My columns renamed or deleted, row ID column missing | sheet read | Jobs skipped, `partial`, `doctor` names the column; nothing written |
+| Gmail error mid-read | client | Nothing written for this run; window not moved |
+| Session or usage failure | runner | Batches done so far are written; the rest next run; window not moved |
+| Results invalid after one retry | handler | Those emails counted "not understood" in the brief; others applied |
+| Row moved during the write | read-back | `partial`; repaired next run |
+| More than 100 new emails | batch cap | The rest next run (window not moved past them) |
+
+### 14.8 Folder plan and setup
+
+- New: `src/assistant/jobs/` (`clean.py`, `query.py`, `rules.py`, `reminders.py`, `flow.py`), `src/assistant/integrations/gmail.py`, `sheets.py`, `tests/fakes/gmail.py`, `tests/fakes/sheets.py`, `evals/fixtures/mail_*/`, `evals/cases/jobs/`.
+- Setup (me): in Google Cloud, enable the **Gmail API**, **Google Sheets API** and **Google Drive API**, and add `gmail.readonly` and `drive.file` to the consent screen's data access; re-run `assistant auth google` (Google warns that the app is unverified, as now); `assistant jobs setup`; put my real excluded senders in `data/preferences.yaml` (confirmed 2026-11-18; held in the gitignored `data/pending-jobs-exclusions.yaml` until the loader accepts the `jobs` block); `doctor`.
+- Kill switch (SECURITY §8) adds: `jobs.enabled: false`; revoke the app at myaccount.google.com → Security → Third-party access (removes all three scopes).
