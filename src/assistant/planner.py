@@ -121,6 +121,7 @@ class PlannedReminder:
     reason: str | None = None  # unused since the switch-over (Phase 1 extras); never written to Reminders or logs
     body: str | None = None  # clean notes text, no marker (FR-43); None = a Phase 1 `[pa:]` marker (tests only)
     item_type: ItemType | None = None  # M17: what the reminder is about, recorded in state.json
+    anchor: datetime | None = None  # the event start, deadline or birthday it's about; write-time checks only, never stored
 
     @property
     def key(self) -> str:
@@ -253,6 +254,8 @@ class ApplyResult:
     forgotten: int = 0
     missing: int = 0  # recorded reminders I'd already removed by hand
     late: int = 0  # plan reminders not written: at write time they'd have landed on a later day
+    moved: int = 0  # reminders whose time had passed at write time, moved to now + 1 min (before or right after the write)
+    past: int = 0  # other reminders not written, or left as written, because their item had started by then
     error: str | None = None  # exception class name if a write failed; later writes were skipped
 
 
@@ -272,25 +275,40 @@ def _record(p: PlannedReminder, reminder_id: str) -> ReminderRecord:
 BRIEF_LEAD = timedelta(minutes=1)  # a brief item is always written at least this far ahead, so its alert fires
 
 
-def brief_not_past(p: PlannedReminder, now: datetime, prefs: Preferences) -> PlannedReminder | None:
-    """A brief item or plan reminder due less than BRIEF_LEAD after `now` (the moment it's written) moves
-    to the first whole minute at least BRIEF_LEAD away, then out of quiet hours. A slow run (e.g. one that
-    sleeps between dark wakes) would otherwise write it already past, and Reminders would never alert.
-    Returns None if that move lands on a later day than the reminder's own (its `source_id` date): a plan
-    for today is skipped rather than written for tomorrow (decided 2026-11-15). Other reminders are
-    returned unchanged.
+def not_past(p: PlannedReminder, now: datetime, prefs: Preferences) -> PlannedReminder | None:
+    """A reminder due less than BRIEF_LEAD after `now` (the moment it's written) moves to the first whole
+    minute at least BRIEF_LEAD away, then out of quiet hours (towards its `anchor`, like when it was
+    planned). A slow run (e.g. one that sleeps between dark wakes) would otherwise write it already past,
+    and Reminders would never alert. Returns None if the reminder shouldn't be written any more:
+    - a plan or brief item the move lands on a later day than its own (its `source_id` date): skipped
+      rather than written for tomorrow (the late-run skip, decided 2026-11-15);
+    - any other reminder the move lands at or after its anchor (the event or deadline has come), or
+      still in the past (quiet hours moved it back to before they started).
+    Reminders at least BRIEF_LEAD ahead are returned unchanged. A move changes the key of every type but
+    the plan (`plan:<date>`); the state key and marker follow.
     """
-    if p.source_type not in DAILY_TYPES or p.fire_at >= now + BRIEF_LEAD:
+    if p.fire_at >= now + BRIEF_LEAD:
         return p
     tz = prefs.tz
     earliest = (now + BRIEF_LEAD).astimezone(tz)
     at = whole_minute(earliest)
     if at < earliest:  # round up, never down
         at = shift(at, timedelta(minutes=1), tz)
-    at, quiet = apply_quiet_hours(at, None, prefs)
-    if at.astimezone(tz).date() > date.fromisoformat(p.source_id):
+    daily = p.source_type in DAILY_TYPES
+    at, quiet = apply_quiet_hours(at, None if daily else p.anchor, prefs)
+    if daily:
+        if at.astimezone(tz).date() > date.fromisoformat(p.source_id):
+            return None
+    elif at < earliest or (p.anchor is not None and at >= p.anchor):
         return None
     return replace(p, fire_at=at, quiet=quiet)
+
+
+def _rekey(state: State, old: PlannedReminder, new: PlannedReminder, reminder_id: str) -> PlannedReminder:
+    if new is not old:
+        del state.reminders[old.key]
+        state.reminders[new.key] = _record(new, reminder_id)
+    return new
 
 
 def apply_diff(
@@ -306,13 +324,44 @@ def apply_diff(
 
     Updates and deletes only ever use reminder IDs from `state` (FR-16). If a
     write fails, the rest are skipped and `state` still describes the list
-    correctly, so the caller can save it. With `prefs` and `clock`, each brief
-    item's time is checked against the clock right before it's written (`brief_not_past`).
+    correctly, so the caller can save it. With `prefs` and `clock`, each reminder's
+    time is checked against the clock right before it's written (`not_past`), and again right after:
+    a Reminders call can stall for minutes while the Mac sleeps (11-17 and 11-18: 16 min inside one
+    create), so a reminder that came back already past is moved once more with one update.
     """
     result = ApplyResult()
+    checked = prefs is not None and clock is not None
 
     def timed(p: PlannedReminder) -> PlannedReminder | None:
-        return brief_not_past(p, clock(), prefs) if prefs is not None and clock is not None else p
+        if not checked:
+            return p
+        q = not_past(p, clock(), prefs)
+        if q is None:
+            if p.source_type in DAILY_TYPES:
+                result.late += 1
+            else:
+                result.past += 1
+        elif q is not p:
+            result.moved += 1
+        return q
+
+    def recheck(p: PlannedReminder, reminder_id: str) -> PlannedReminder:
+        """Right after a write: if its time has passed, move it with one update (not repeated)."""
+        if not checked:
+            return p
+        now = clock()
+        if p.fire_at > now:
+            return p
+        q = not_past(p, now, prefs)
+        if q is None:  # too late to move: left as written, and counted
+            if p.source_type in DAILY_TYPES:
+                result.late += 1
+            else:
+                result.past += 1
+            return p
+        client.update(reminder_id, q.title, q.fire_at, q.notes)
+        result.moved += 1
+        return q
 
     def note(name: str, key: str, reminder_id: str, kind: ReminderKind, source_type: SourceType) -> None:
         if log:
@@ -333,8 +382,7 @@ def apply_diff(
             note("reminder_deleted", key, record.reminder_id, record.kind, record.source_type)
         for old_key, p in diff.update:
             p = timed(p)
-            if p is None:  # would land on a later day: leave the reminder as it is
-                result.late += 1
+            if p is None:  # too late (see not_past): leave the reminder as it is
                 continue
             record = state.reminders[old_key]
             reminder_id = record.reminder_id
@@ -344,16 +392,17 @@ def apply_diff(
                 result.missing += 1
                 reminder_id = client.create(p.title, p.fire_at, p.notes)
             del state.reminders[old_key]
-            state.reminders[p.key] = _record(p, reminder_id)
+            state.reminders[p.key] = _record(p, reminder_id)  # the write happened, whatever the recheck does
+            p = _rekey(state, p, recheck(p, reminder_id), reminder_id)
             result.updated += 1
             note("reminder_updated", p.key, reminder_id, p.kind, p.source_type)
         for p in diff.create:
             p = timed(p)
-            if p is None:  # would land on a later day: not written
-                result.late += 1
+            if p is None:  # too late (see not_past): not written
                 continue
             reminder_id = client.create(p.title, p.fire_at, p.notes)
-            state.reminders[p.key] = _record(p, reminder_id)
+            state.reminders[p.key] = _record(p, reminder_id)  # the write happened, whatever the recheck does
+            p = _rekey(state, p, recheck(p, reminder_id), reminder_id)
             result.created += 1
             note("reminder_created", p.key, reminder_id, p.kind, p.source_type)
     except Exception as e:  # noqa: BLE001 - any Reminders failure stops the writes; state stays true

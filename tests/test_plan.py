@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from assistant import plan as P
 from assistant.logging_setup import sanitize
 from assistant.plan import build_day_plan, held, plan_notes, plan_title, timed_items, urgent_untimed
-from assistant.planner import PlannedReminder, QuietOutcome, Rule, Skip, apply_diff, brief_not_past, local_at, reconcile
+from assistant.planner import PlannedReminder, QuietOutcome, Rule, Skip, apply_diff, not_past, local_at, reconcile
 from assistant.schemas import CalendarEvent, Preferences, Task
 from assistant.state import ItemType, ReminderKind, ReminderRecord, SourceType, State, content_hash, parse_marker
 from tests.fakes import FakeReminders
@@ -520,10 +520,10 @@ def test_old_rule_cleanup_on_the_first_m17_run():
     assert set(diff.forget) and all(k.split(":")[0] in {"meeting", "task", "birthday"} for k in diff.forget)  # past ones left alone
 
 
-def test_brief_not_past_also_moves_the_plan_reminder():
+def test_not_past_also_moves_the_plan_reminder():
     plan = build_day_plan(PREFS, [], [], NOW)
     (daily,) = by_type(plan, SourceType.plan)
-    late = brief_not_past(daily, at(2026, 11, 2, 8, 5), PREFS)
+    late = not_past(daily, at(2026, 11, 2, 8, 5), PREFS)
     assert late.fire_at == at(2026, 11, 2, 8, 6) and late.key == daily.key
 
 

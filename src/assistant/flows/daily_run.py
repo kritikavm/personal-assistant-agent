@@ -586,7 +586,7 @@ async def inbox_run(
     if pre.blocked is None:
         applied = apply_diff(diff, reminders, pre.state, log, prefs=prefs, clock=clock)
         if log:
-            log.event("reminders_applied", created=applied.created, updated=applied.updated, deleted=applied.deleted, kept=len(diff.kept), forgotten=applied.forgotten, missing=applied.missing, skipped=applied.late)
+            log.event("reminders_applied", created=applied.created, updated=applied.updated, deleted=applied.deleted, kept=len(diff.kept), forgotten=applied.forgotten, missing=applied.missing, skipped=applied.late, moved=applied.moved, past=applied.past)
     result.applied = applied
     status = RunStatus.partial if partial or (applied and applied.error) else RunStatus.ok
     if pre.state is not None:

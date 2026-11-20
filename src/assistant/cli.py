@@ -1015,7 +1015,7 @@ def check_urgent_command() -> None:
         try:
             with startup_guard(data_dir) as start:  # no Google token: the calendar is never used here
                 now = datetime.now(start.prefs.tz)
-                result = check_urgent(data_dir, start.prefs, now, reminders=reminders_client(), notes=notes_client(), log=log)
+                result = check_urgent(data_dir, start.prefs, now, reminders=reminders_client(), notes=notes_client(), log=log, clock=lambda: datetime.now(start.prefs.tz))
         except RunLockedError as e:
             log.event("urgent_check", status="locked")
             typer.echo(f"Skipped: {e}")

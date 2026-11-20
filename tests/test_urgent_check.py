@@ -66,8 +66,8 @@ class World:
             self.ids[fields["title"]] = task.id
         save_state(self.data, state)
 
-    def check(self, now, notes=None, rem=None):
-        return U.check_urgent(self.data, self.prefs, now, reminders=rem or self.rem, notes=notes or self.notes)
+    def check(self, now, notes=None, rem=None, clock=None):
+        return U.check_urgent(self.data, self.prefs, now, reminders=rem or self.rem, notes=notes or self.notes, clock=clock or (lambda: now))
 
     def state(self) -> State:
         return load_state(self.data)
@@ -127,6 +127,15 @@ def test_on_the_minute_fires_one_minute_later(tmp_path):
     w = World(tmp_path, [("urgent call the bank", URGENT)])
     w.check(at(15, 0))
     assert w.created()[0][3] == at(15, 1)
+
+
+def test_slow_check_moves_the_reminder_to_a_minute_after_the_write(tmp_path):
+    """M17 open item (2026-11-20): the check started at 11:00 but the Mac slept until 11:16 before the write."""
+    w = World(tmp_path, [("urgent call the bank", URGENT)])
+    r = w.check(at(11), clock=lambda: at(11, 16))
+    assert r.reminded and w.created()[0][3] == at(11, 17) and r.applied.moved == 1
+    (record,) = w.state().reminders.values()
+    assert record.fire_at == at(11, 17)
 
 
 def test_line_gone_completes_the_task_and_reminds_nothing(tmp_path):

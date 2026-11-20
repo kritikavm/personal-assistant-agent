@@ -597,34 +597,138 @@ def test_future_plan_reminder_is_not_deleted_early():
     assert ("delete", rec.reminder_id) not in client.writes()
 
 
-# --- brief_not_past (M15): the daily plan reminder -------------------------------------------------------------
+# --- not_past (M15): the daily plan reminder -------------------------------------------------------------
 
 
-def test_brief_not_past_moves_only_late_plan_reminders():
-    from assistant.planner import brief_not_past
+def test_not_past_moves_only_late_plan_reminders():
+    from assistant.planner import not_past
 
     s, result, tasks, now, state, client, plan, _ = base_run()
     daily = next(p for p in plan.reminders if p.source_type is SourceType.plan)
     timed = next(p for p in plan.reminders if p.source_type is SourceType.timed)
-    assert brief_not_past(daily, daily.fire_at - timedelta(minutes=5), P) is daily
-    assert brief_not_past(daily, daily.fire_at - timedelta(minutes=1), P) is daily  # exactly 1 minute ahead is fine
+    assert not_past(daily, daily.fire_at - timedelta(minutes=5), P) is daily
+    assert not_past(daily, daily.fire_at - timedelta(minutes=1), P) is daily  # exactly 1 minute ahead is fine
     late = daily.fire_at + timedelta(minutes=41, seconds=30)
-    moved = brief_not_past(daily, late, P)
+    moved = not_past(daily, late, P)
     assert moved.fire_at - late >= timedelta(minutes=1) and moved.fire_at - late < timedelta(minutes=2)
     assert moved.key == daily.key and moved.title == daily.title and moved.notes == daily.notes  # plan:<date> keeps its key
-    assert brief_not_past(timed, timed.fire_at + timedelta(hours=1), P) is timed  # others never move
+    assert not_past(timed, timed.fire_at - timedelta(minutes=1), P) is timed  # in time: unchanged
 
 
-def test_brief_not_past_skips_a_plan_quiet_hours_would_move_to_tomorrow():
+def test_not_past_moves_any_late_reminder_while_its_item_is_ahead():
+    """M17 open item (2026-11-20): every reminder type, not only the plan."""
+    from assistant.planner import not_past
+
+    *_, plan, _ = base_run()
+    timed = next(p for p in plan.reminders if p.source_type is SourceType.timed)  # 15:00, task due 17:00
+    moved = not_past(timed, at(2026, 10, 28, 15, 40) + timedelta(seconds=10), P)
+    assert moved.fire_at == at(2026, 10, 28, 15, 42) and moved.key != timed.key and moved.title == timed.title
+    assert not_past(timed, at(2026, 10, 28, 16, 59), P) is None  # 17:00 is the deadline itself: too late
+    assert not_past(timed, at(2026, 10, 28, 17, 30), P) is None
+    bday = next(p for p in plan.reminders if p.source_type is SourceType.birthday)  # 20:00 the evening before
+    assert not_past(bday, at(2026, 10, 30, 20, 5), P).fire_at == at(2026, 10, 30, 20, 6)
+    assert not_past(bday, at(2026, 10, 30, 21, 59) + timedelta(seconds=30), P) is None  # quiet hours from 22:00 move it back before now
+
+
+def test_not_past_respects_quiet_hours_towards_the_anchor():
+    from assistant.planner import QuietOutcome, not_past
+
+    *_, plan, _ = base_run()
+    timed = next(p for p in plan.reminders if p.source_type is SourceType.timed)
+    quiet = prefs(quiet_hours={"start": "15:30", "end": "16:00"})
+    moved = not_past(timed, at(2026, 10, 28, 15, 30), quiet)  # 15:31 is quiet; 16:00 is still before 17:00
+    assert moved.fire_at == at(2026, 10, 28, 16) and moved.quiet is QuietOutcome.to_end
+    late_quiet = prefs(quiet_hours={"start": "15:30", "end": "17:30"})  # the end is after the deadline: back before 15:30, past
+    assert not_past(timed, at(2026, 10, 28, 15, 30), late_quiet) is None
+
+
+class _StallingReminders(FakeReminders):
+    """The Mac sleeps inside a create call (11-17 and 11-18: 16 minutes), so it returns after the reminder's time."""
+
+    def __init__(self, clock: list, stall: timedelta, times: int = 1):
+        super().__init__()
+        self.clock, self.stall, self.times = clock, stall, times
+
+    def create(self, title, fire_at, notes):
+        reminder_id = super().create(title, fire_at, notes)
+        if self.times:
+            self.times -= 1
+            self.clock[0] += self.stall
+        return reminder_id
+
+
+def test_apply_diff_moves_a_reminder_that_came_back_past():
+    s, result, tasks, now = scenario_inputs("base")
+    plan = build_day_plan(P, result.events, tasks, now, calendar_ok=True, tasks_ok=True)
+    daily = next(p for p in plan.reminders if p.source_type is SourceType.plan)
+    clock = [daily.fire_at - timedelta(minutes=2)]  # written in time, then the create stalls 16 minutes
+    state, client = State(), _StallingReminders(clock, timedelta(minutes=16))
+    res = apply_diff(reconcile([daily], state, now), client, state, prefs=P, clock=lambda: clock[0])
+    record = state.reminders[daily.key]
+    assert res.created == 1 and res.moved == 1 and res.late == 0
+    assert record.fire_at == daily.fire_at + timedelta(minutes=15)  # 08:01 written, back at 08:15, moved to 08:16
+    assert [c[0] for c in client.calls] == ["create", "update"] and client.items[record.reminder_id].fire_at == record.fire_at
+
+
+def test_apply_diff_rekeys_a_timed_reminder_moved_after_the_write():
+    s, result, tasks, now = scenario_inputs("base")
+    plan = build_day_plan(P, result.events, tasks, now, calendar_ok=True, tasks_ok=True)
+    timed = next(p for p in plan.reminders if p.source_type is SourceType.timed)
+    clock = [timed.fire_at - timedelta(minutes=5)]
+    state, client = State(), _StallingReminders(clock, timedelta(minutes=20))
+    res = apply_diff(reconcile([timed], state, now), client, state, prefs=P, clock=lambda: clock[0])
+    assert res.created == 1 and res.moved == 1 and timed.key not in state.reminders
+    (record,) = state.reminders.values()
+    assert record.fire_at == timed.fire_at + timedelta(minutes=16) and record.source_id == timed.source_id
+
+
+def test_apply_diff_leaves_a_reminder_too_late_to_move_and_counts_it():
+    """The stall ends after the task's deadline: no second write, the record matches the list, counted as past."""
+    s, result, tasks, now = scenario_inputs("base")
+    plan = build_day_plan(P, result.events, tasks, now, calendar_ok=True, tasks_ok=True)
+    timed = next(p for p in plan.reminders if p.source_type is SourceType.timed)
+    clock = [timed.fire_at - timedelta(minutes=5)]
+    state, client = State(), _StallingReminders(clock, timedelta(hours=3))
+    res = apply_diff(reconcile([timed], state, now), client, state, prefs=P, clock=lambda: clock[0])
+    assert res.created == 1 and res.moved == 0 and res.past == 1
+    assert [c[0] for c in client.calls] == ["create"] and state.reminders[timed.key].fire_at == timed.fire_at
+
+
+def test_apply_diff_moves_only_once_after_a_write():
+    """The follow-up update is not repeated even if it stalls too (the next run or check handles it)."""
+    s, result, tasks, now = scenario_inputs("base")
+    plan = build_day_plan(P, result.events, tasks, now, calendar_ok=True, tasks_ok=True)
+    daily = next(p for p in plan.reminders if p.source_type is SourceType.plan)
+    clock = [daily.fire_at - timedelta(minutes=2)]
+
+    class StallsTwice(_StallingReminders):
+        def update(self, *a):
+            super().update(*a)
+            self.clock[0] += self.stall
+
+    state, client = State(), StallsTwice(clock, timedelta(minutes=16))
+    apply_diff(reconcile([daily], state, now), client, state, prefs=P, clock=lambda: clock[0])
+    assert [c[0] for c in client.calls] == ["create", "update"]
+
+
+def test_apply_diff_without_a_clock_writes_times_as_planned():
+    s, result, tasks, now = scenario_inputs("base")
+    plan = build_day_plan(P, result.events, tasks, now, calendar_ok=True, tasks_ok=True)
+    state = State()
+    res = apply_diff(reconcile(plan.reminders, state, now), FakeReminders(), state)
+    assert res.moved == res.past == res.late == 0 and set(state.reminders) == {p.key for p in plan.reminders}
+
+
+def test_not_past_skips_a_plan_quiet_hours_would_move_to_tomorrow():
     """Decided 2026-11-15: written at 21:59:30, the plan would move to 22:01, then to 07:00 tomorrow: not written."""
-    from assistant.planner import brief_not_past
+    from assistant.planner import not_past
 
     s, result, tasks, now, state, client, plan, _ = base_run()
     daily = next(p for p in plan.reminders if p.source_type is SourceType.plan)
     late_night = at(2026, 10, 28, 21, 59) + timedelta(seconds=30)  # quiet hours start at 22:00 in the example preferences
-    assert brief_not_past(daily, late_night, P) is None
+    assert not_past(daily, late_night, P) is None
     early_quiet = prefs(quiet_hours={"start": "13:00", "end": "14:00"})  # moved out of quiet hours, still today
-    assert brief_not_past(daily, at(2026, 10, 28, 12, 59) + timedelta(seconds=30), early_quiet).fire_at == at(2026, 10, 28, 14)
+    assert not_past(daily, at(2026, 10, 28, 12, 59) + timedelta(seconds=30), early_quiet).fire_at == at(2026, 10, 28, 14)
 
 
 def test_apply_diff_skips_a_late_plan_and_counts_it():
@@ -632,7 +736,8 @@ def test_apply_diff_skips_a_late_plan_and_counts_it():
     tomorrow_run = State()
     diff = reconcile(plan.reminders, tomorrow_run, now)
     res = apply_diff(diff, FakeReminders(), tomorrow_run, prefs=P, clock=lambda: at(2026, 10, 28, 21, 59) + timedelta(seconds=30))
-    assert res.late == 1 and "plan:2026-10-28" not in tomorrow_run.reminders and res.created == len(plan.reminders) - 1
+    assert res.late == 1 and "plan:2026-10-28" not in tomorrow_run.reminders
+    assert res.past == 1 and res.created == len(plan.reminders) - 2  # the 15:00 timed one: its item had started by 21:59
 
 
 def test_apply_diff_uses_the_clock_for_the_plan_reminder():

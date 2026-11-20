@@ -54,7 +54,7 @@ _STRING_FIELDS = {
 }
 _FAILED_CHECK = r"[A-Za-z][A-Za-z0-9_]{0,63}(?::[A-Za-z0-9_.@, -]{1,256})?"  # "agents:web-fetch", "plugins", "error_max_turns"
 _LIST_FIELDS = {"fields": _FIELD_PATH, "field_paths": _FIELD_PATH, "failed_checks": _FAILED_CHECK}  # names, never values
-_INT_FIELDS = {"count", "duration_ms", "attempt", "step", "created", "updated", "deleted", "skipped", "kept", "forgotten", "missing", "unmarked", "duplicates", "dropped", "skipped_invalid", "lines", "new", "imported", "completed", "held", "fallback"}
+_INT_FIELDS = {"count", "duration_ms", "attempt", "step", "created", "updated", "deleted", "skipped", "kept", "forgotten", "missing", "unmarked", "duplicates", "dropped", "skipped_invalid", "lines", "new", "imported", "completed", "held", "fallback", "moved", "past"}
 _BOOL_FIELDS = {"dry_run", "ok"}
 _MAX_LIST = 50
 

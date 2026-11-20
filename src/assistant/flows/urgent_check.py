@@ -6,6 +6,7 @@ or the SDK (a codebase test checks it).
 Order of writes, as in the daily run: tasks.json (completions), Reminders, state.json.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -140,9 +141,13 @@ def check_urgent(
     reminders: RemindersClient,
     notes: NotesClient,
     log: RunLog | None = None,
+    clock: Callable[[], datetime] | None = None,
 ) -> CheckResult:
-    """ARCHITECTURE §13.5. The caller holds the run lock."""
+    """ARCHITECTURE §13.5. The caller holds the run lock. `clock` is the real time at the Reminders
+    writes (default: the system clock), so a re-check reminder whose time passed during a slow check
+    moves to now + 1 min (`planner.not_past`)."""
     tz = prefs.tz
+    clock = clock or (lambda: datetime.now(tz))
     today = now.astimezone(tz).date()
     slot = due_check(now, prefs)
 
@@ -196,14 +201,16 @@ def check_urgent(
     urgent = urgent_candidates(still_open, present, today, prefs)
     pairs = [(t, p) for t, p in ((t, urgent_reminder(t, now, prefs)) for t in urgent) if p.key not in state.reminders]
     diff = Diff(create=[p for _, p in pairs], delete=reminder_deletes(state, done_ids, now))
-    applied = apply_diff(diff, reminders, state, log)
+    before = set(state.reminders)
+    applied = apply_diff(diff, reminders, state, log, prefs=prefs, clock=clock)
+    new_ids = {r.source_id for k, r in state.reminders.items() if k not in before and r.source_type is SourceType.urgent}
 
     apply_removals(state, removals)
     state.urgent_checks = {d: ts for d, ts in state.urgent_checks.items() if d > today - timedelta(days=KEEP_DAYS)}
     state.urgent_checks[today] = sorted({*state.urgent_checks.get(today, []), slot})
     save_state(data_dir, state)
 
-    reminded = [t for t, p in pairs if p.key in state.reminders]
+    reminded = [t for t, _ in pairs if t.id in new_ids]  # by task: a move at write time changes the key
     status = "partial" if applied.error else "ok"
     return done(CheckResult(status, applied.error and "reminders_write_failed", slot, reminded, completed, len(removals.pending), applied))
 

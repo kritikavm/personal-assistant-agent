@@ -275,7 +275,7 @@ def build_day_plan(
     """Every reminder the agent wants in "Agent Reminders" after this run (FR-38–FR-40a).
 
     - today's plan reminder at the brief time, or now + 1 min on a later run (the M15
-      not-in-the-past rule then applies when it's written); skipped if quiet hours would move it
+      not-in-the-past rule then applies when it's written, and to every reminder below too); skipped if quiet hours would move it
       to a later day (`Skip.after_its_day`, decided 2026-11-15)
     - one reminder `timed_before` each timed item today; skipped if that time has passed
     - birthday reminders at `evening_before` on the evening before, for the 7-day window
@@ -311,7 +311,7 @@ def build_day_plan(
         if fire_at >= end:
             skipped[Skip.beyond_window] += 1
             continue
-        planned = PlannedReminder(clean_title(c.title), fire_at, c.source_type, c.source_id, ReminderKind.default, c.rule, outcome, body=c.body, item_type=c.item_type)
+        planned = PlannedReminder(clean_title(c.title), fire_at, c.source_type, c.source_id, ReminderKind.default, c.rule, outcome, body=c.body, item_type=c.item_type, anchor=c.anchor)
         if planned.key in seen:
             skipped[Skip.duplicate] += 1
             continue
