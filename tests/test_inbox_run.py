@@ -477,7 +477,7 @@ def test_phase1_is_gone():
     assert not hasattr(planner, "default_reminders") and not hasattr(planner, "build_plan") and not hasattr(planner, "validate_extras")
     assert not hasattr(prompts, "DAILY_M17") and "extra reminder" not in prompts.DAILY.lower()
     assert "get_default_reminders" not in {n for names in T.FLOW_TOOLS.values() for n in names}
-    assert set(T.FLOW_TOOLS) == {"run", "add", "ask"}
+    assert set(T.FLOW_TOOLS) == {"run", "add", "ask", "jobs"}  # jobs: M18 step 3
 
 
 def test_plan_day_full_path(tmp_path):

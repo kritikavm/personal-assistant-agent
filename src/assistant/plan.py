@@ -42,6 +42,7 @@ TITLE_ITEMS = 4  # then "+N more" (PRD §12.7 Q7)
 SEP = " - "
 URGENT_GROUP = "Urgent and timed"
 SCHEDULE_GROUP = "Schedule"
+JOB_GROUP = "Job actions"  # M18 (FR-61, Q15): after Schedule, never in the title
 BIRTHDAY_GROUP = "Birthdays"
 OTHER = "other"  # shown as "Others"
 NOTHING = "Nothing planned for today."
@@ -204,8 +205,10 @@ def plan_notes(
     *,
     calendar_ok: bool = True,
     tasks_ok: bool = True,
+    job_lines: list[str] = (),
 ) -> str:
     """FR-39: one group per heading, empty groups left out, in the PRD order. Plain text, no markers.
+    `job_lines` (M18): the "Job actions" group after Schedule, built by `jobs.reminders.job_action_lines`.
 
     Every open task except those due after today; overdue ones end with "(overdue)".
     """
@@ -219,6 +222,7 @@ def plan_notes(
 
     groups.append((URGENT_GROUP, [i.text for i in timed] + [_urgent_text(_one_line(t.title)) + overdue(t) for t in urgent]))
     groups.append((SCHEDULE_GROUP, schedule_lines(prefs, events, now)))
+    groups.append((JOB_GROUP, [_one_line(line) for line in job_lines]))
     birthdays = [e for e in events if e.is_birthday and _birthday_date(e, tz) == today]
     groups.append((BIRTHDAY_GROUP, [_one_line(_birthday_title(e).removeprefix("Tomorrow: ")) for e in birthdays]))
 
@@ -271,6 +275,7 @@ def build_day_plan(
     include_plan: bool = True,
     calendar_ok: bool = True,
     tasks_ok: bool = True,
+    job_lines: list[str] = (),
 ) -> Plan:
     """Every reminder the agent wants in "Agent Reminders" after this run (FR-38–FR-40a).
 
@@ -289,7 +294,7 @@ def build_day_plan(
         if at <= now:
             at = shift(whole_minute(now.astimezone(tz)), timedelta(minutes=1), tz)
         timed, urgent = timed_items(prefs, events, tasks, now), urgent_untimed(tasks, now, prefs)
-        notes = plan_notes(prefs, events, tasks, now, calendar_ok=calendar_ok, tasks_ok=tasks_ok)
+        notes = plan_notes(prefs, events, tasks, now, calendar_ok=calendar_ok, tasks_ok=tasks_ok, job_lines=job_lines)
         candidates.append(_Candidate(plan_title(today, timed, urgent), at, None, SourceType.plan, today.isoformat(), Rule.plan, notes, ItemType.plan))
     for item in timed_items(prefs, events, tasks, now):
         candidates.append(_Candidate(item.text, shift(item.at, -rules.timed_before, tz), item.at, SourceType.timed, item.source_id, Rule.timed_before, "", item.item_type))

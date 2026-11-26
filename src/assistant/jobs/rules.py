@@ -46,6 +46,8 @@ TO_DO, IN_PROGRESS, DONE = "To do", "In progress", "Done"
 REMINDING = (TO_DO, IN_PROGRESS)  # Q10: only these keep the reminders
 NOT_STATED = "not stated"
 NO_MATCH = "no matching application"  # Q7
+PREVIOUSLY_FINAL = "check: company previously rejected"  # Q8, company only (2026-11-25)
+INTERVIEW = "interview scheduled"  # Q6
 SUSPICIOUS = "suspicious"
 CELL_MAX = 200
 COMMENT_MAX = 60
@@ -58,6 +60,7 @@ class JobKind(StrEnum):
     rejection = "rejection"
     closed = "closed"
     action_request = "action_request"
+    interview = "interview"  # Q6: a fixed-time interview invite or confirmation: comment only, no reminder (added step 3)
     direct = "direct"
     not_relevant = "not_relevant"
 
@@ -157,7 +160,7 @@ def _result_problems(r: JobResult, emails: dict[str, Email], row_refs: set[str],
     if r.email_id in seen:
         return [("email_id", "has more than one result")]
     email, out = emails[r.email_id], []
-    if r.kind in (JobKind.application, JobKind.rejection, JobKind.closed, JobKind.action_request) and not r.company:
+    if r.kind in (JobKind.application, JobKind.rejection, JobKind.closed, JobKind.action_request, JobKind.interview) and not r.company:
         out.append(("company", "is required for this kind"))
     if r.kind is JobKind.application and not r.job_title:
         out.append(("job_title", "is required for an application"))
@@ -301,6 +304,9 @@ class Counts:
     direct_updates: int = 0
     suspicious: int = 0
     final_ignored: int = 0  # Q8: emails about a Rejected or Closed row, counted, not applied
+    interviews: int = 0  # Q6: comment set on the matching row
+    unmatched: int = 0  # an interview email with no matching row: counted, nothing added
+    checks: int = 0  # Q8, company only: a new row to check, the company has only Rejected or Closed rows
     not_relevant: int = 0
     not_understood: int = 0
 
@@ -312,6 +318,7 @@ class Tracker:
         self.rows, self.jobs, self.tz, self.origin, self.today = rows, jobs, tz, origin, today
         self.reminder_days = reminder_days  # backfill (FR-60): To do only for asks this recent
         self.counts = Counts()
+        self.events: list[tuple[str, str]] = []  # (what happened, row_id), for the brief (FR-61)
 
     # -- helpers
 
@@ -352,13 +359,34 @@ class Tracker:
         found.sort(key=lambda r: (r.get(STATUS) in FINAL, not (j and norm_job_id(r.get(JOB_ID)) == j)))
         return found
 
+    def _only_final(self, r: JobResult) -> bool:
+        """Q8, company only (2026-11-25): no exact match, no open row with the company, at least one final one."""
+        if self._matches(r.company or "", r.job_title, r.job_id):
+            return False
+        c = norm_company(r.company)
+        same = [row for row in self.rows.tab(Tab.applications) if c and norm_company(row.get(COMPANY)) == c]
+        return bool(same) and all(row.get(STATUS) in FINAL for row in same)
+
+    def _check_row(self, email: Email, c: Checked) -> None:
+        """A request or interview naming only a company whose rows are all final: a new row to check, To do,
+        listed in the brief. Missing a real request is worse than an extra row."""
+        r = c.result
+        row = self._new_row(Tab.applications, {
+            JOB_ID: cell_text(r.job_id), JOB_TITLE: cell_text(r.job_title), COMPANY: cell_text(r.company),
+            STATUS: ACTION_NEEDED, COMMENT: PREVIOUSLY_FINAL,
+        })
+        self._ask(row, email, c.deadline)
+        self.counts.checks += 1
+        self.events.append(("check", row.row_id))
+
     def _target(self, r: JobResult) -> Row | None:
         """FR-54, then Q7 (company only: exactly one open row), then Claude's row_ref if it's the same company."""
         exact = self._matches(r.company or "", r.job_title, r.job_id)
         if exact:
             return exact[0]
         c = norm_company(r.company)
-        open_rows = [row for row in self.rows.tab(Tab.applications) if norm_company(row.get(COMPANY)) == c and row.get(STATUS) not in FINAL]
+        same = [row for row in self.rows.tab(Tab.applications) if c and norm_company(row.get(COMPANY)) == c]
+        open_rows = [row for row in same if row.get(STATUS) not in FINAL]
         if len(open_rows) == 1:
             return open_rows[0]
         if r.row_ref:
@@ -377,6 +405,10 @@ class Tracker:
             self._application(email, r)
         elif r.kind is JobKind.direct:
             self._direct(email, checked)
+        elif r.kind is JobKind.interview:
+            self._interview(email, checked)
+        elif r.kind is JobKind.action_request and self._only_final(r):
+            self._check_row(email, checked)
         else:
             self._update(email, checked)
 
@@ -389,12 +421,29 @@ class Tracker:
             COMPANY: cell_text(r.company), STATUS: APPLIED, COMMENT: cell_text(r.comment, COMMENT_MAX),
         })
         self.counts.applications += 1
+        self.events.append(("application", self.rows.rows[-1].row_id))
+
+    def _interview(self, email: Email, c: Checked) -> None:
+        """Q6: a fixed-time invite or confirmation sets the comment only (status, My action, reminders unchanged)."""
+        r = c.result
+        if self._only_final(r):
+            self._check_row(email, c)
+            return
+        row = self._target(r)
+        if row is None:
+            self.counts.unmatched += 1
+        elif row.get(STATUS) in FINAL:
+            self.counts.final_ignored += 1
+        else:
+            row.cells[COMMENT] = INTERVIEW
+            self.counts.interviews += 1
+            self.events.append(("interview", row.row_id))
 
     def _update(self, email: Email, c: Checked) -> None:
         r = c.result
         row = self._target(r)
-        if row is not None and row.get(STATUS) in FINAL:
-            self.counts.final_ignored += 1
+        if (row is not None and row.get(STATUS) in FINAL) or self._only_final(r):
+            self.counts.final_ignored += 1  # Q8 (a rejection or closure naming only the company: nothing to miss)
             return
         if row is None:  # Q7: a new row with date applied blank
             row = self._new_row(Tab.applications, {
@@ -408,18 +457,21 @@ class Tracker:
             row.cells[COMMENT] = NO_MATCH if fresh else cell_text(r.comment or NOT_STATED, COMMENT_MAX)
             self._clear_ask(row)
             self.counts.rejections += 1
+            self.events.append(("rejection", row.row_id))
         elif r.kind is JobKind.closed:
             row.cells[STATUS] = CLOSED
             if r.comment and not fresh:
                 row.cells[COMMENT] = cell_text(r.comment, COMMENT_MAX)
             self._clear_ask(row)
             self.counts.closures += 1
+            self.events.append(("closed", row.row_id))
         else:  # action_request (FR-55; a second request replaces the comment and sets To do again, Q8)
             row.cells[STATUS] = ACTION_NEEDED
             if not fresh or r.comment:
                 row.cells[COMMENT] = cell_text(r.comment or "action needed", COMMENT_MAX)
             self._ask(row, email, c.deadline)
             self.counts.actions += 1
+            self.events.append(("action_request", row.row_id))
 
     def _direct(self, email: Email, c: Checked) -> None:
         """FR-56, Q14: one row per Gmail thread. Suspicious: marked, no reminder, My action left blank."""
@@ -447,6 +499,7 @@ class Tracker:
             self._clear_ask(row)
         elif asks:
             self._ask(row, email, c.deadline)
+        self.events.append(("suspicious" if r.suspicious else "direct", row.row_id))
 
     # -- the writes
 

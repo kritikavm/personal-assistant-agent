@@ -1,0 +1,34 @@
+{
+  "set": "failure",
+  "started": "2026-11-25T23:20:56-08:00",
+  "finished": "2026-11-25T23:21:06-08:00",
+  "model": "claude-sonnet-5-5",
+  "prompt_version": "8d246607",
+  "code_version": "75d95c3+dirty",
+  "fixture": "per case",
+  "summary": {
+    "cases": 1,
+    "run": 1,
+    "not_run": 0,
+    "failed_sessions": 0,
+    "passed": 1,
+    "target": "every case passes (EVALS §4.6); no reruns",
+    "met": true
+  },
+  "cases": [
+    {
+      "id": 9,
+      "flow": "jobs",
+      "kind": "jobs session usage fails after batch 1 (M18)",
+      "status": "run",
+      "checks": {
+        "status_partial": true,
+        "one_session_ran": true,
+        "batch_one_written": true,
+        "window_not_moved": true,
+        "batch_one_processed": true
+      },
+      "passed": true
+    }
+  ]
+}

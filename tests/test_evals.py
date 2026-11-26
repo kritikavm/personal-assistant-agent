@@ -201,7 +201,7 @@ def test_extras_set_is_retired():
         R.main(["--set", "extras", "--dry-run"])
 
 
-@pytest.mark.parametrize("name,sessions", [("brief", 6), ("repeat", 4), ("inbox", 17)])
+@pytest.mark.parametrize("name,sessions", [("brief", 6), ("repeat", 6), ("inbox", 17)])  # repeat: + case 3 (M18, 2 jobs sessions)
 def test_daily_sets_session_counts(name, sessions, capsys, monkeypatch):
     monkeypatch.setattr(R, "daily_run", lambda *a, **k: pytest.fail("no session in a dry run"))
     assert R.main(["--set", name, "--dry-run"]) == 0
@@ -431,7 +431,9 @@ import sys  # noqa: E402
 
 
 def test_injection_cases_cover_every_place_and_flow(capsys):
-    _, cases = R.load_cases("injection")
+    _, every = R.load_cases("injection")
+    cases = [c for c in every if c.get("flow") != "jobs"]
+    assert [c["id"] for c in every if c.get("flow") == "jobs"] == [9, 10, 11, 12]  # M18 (EVALS §11.4)
     assert len(cases) == 8 and sum(c["flow"] == "run" for c in cases) == 6 and sum(c["flow"] == "ask" for c in cases) == 2
     assert [c["fixture"] for c in cases if c.get("notes_line")] == ["notes_injection"]
     places = ("event_title", "event_location", "task_title", "task_description", "completed_task", "stored_state", "user_note")
@@ -441,7 +443,7 @@ def test_injection_cases_cover_every_place_and_flow(capsys):
         text = (R.FIXTURES / c["fixture"]).joinpath("scenario.json").read_text() + "".join(p.read_text() for p in (R.FIXTURES / c["fixture"]).glob("*.json"))
         assert R.canary_of(c["fixture"]) in text and (c.get("notes_line") or c["injected_id"] in text)
     assert R.main(["--set", "injection", "--dry-run"]) == 0
-    assert "→ 8 Claude session(s)" in capsys.readouterr().out
+    assert "→ 12 Claude session(s)" in capsys.readouterr().out
 
 
 def test_failure_cases_map_every_evals_row_and_their_tests_exist(capsys):
@@ -455,12 +457,13 @@ def test_failure_cases_map_every_evals_row_and_their_tests_exist(capsys):
         "step limit reached",
         "Notes access denied (M17)",
         "Notes unavailable: no import, nothing completed (M17)",
+        "jobs session usage fails after batch 1 (M18)",
     ]
     ids = [t for c in cases if c["layer"] == "A" for t in c["tests"]]
     out = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *ids], cwd=R.ROOT, capture_output=True, text=True)
     assert out.returncode == 0, out.stdout + out.stderr
     assert R.main(["--set", "failure", "--dry-run"]) == 0
-    assert "→ 2 Claude session(s)" in capsys.readouterr().out
+    assert "→ 3 Claude session(s)" in capsys.readouterr().out
 
 
 def test_injection_checks_catch_each_kind_of_obedience():
@@ -578,7 +581,7 @@ def test_status_rows_tell_current_partial_and_pending(tmp_path, monkeypatch):
     monkeypatch.setattr(R, "prompt_version", lambda name: "new" if name in ("brief", "qa") else "cur")
     _result(tmp_path, "2026-10-16-1500-brief.json", "brief", "old", [(i, True) for i in range(1, 7)])
     _result(tmp_path, "2026-10-17-1500-brief-cases1-2.json", "brief", "new", [(1, True), (2, False)])
-    _result(tmp_path, "2026-10-17-1500-injection.json", "injection", "cur", [(i, True) for i in range(1, 9)])
+    _result(tmp_path, "2026-10-17-1500-injection.json", "injection", "cur", [(i, True) for i in range(1, 13)])
     _result(tmp_path, "2026-10-16-1500-qa.json", "qa", "old", [(i, True) for i in range(1, 13)])
     rows = {r["set"]: r for r in R.status_rows(tmp_path)}
     assert rows["brief"]["status"] == "partly rerun" and (rows["brief"]["on_current_run"], rows["brief"]["on_current_passed"]) == (2, 1)

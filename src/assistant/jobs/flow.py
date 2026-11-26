@@ -5,7 +5,7 @@ retry, the S-29 checks in its handler); tests pass scripted results. Writes, in 
 (once), then `jobs.json`. Reminders are only planned here; the daily run writes them.
 """
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -44,7 +44,7 @@ class JobsSessionError(Exception):
     """The jobs session failed (usage, error, step limit). Batches done so far are still applied."""
 
 
-Classifier = Callable[[list[Email], dict[str, Any]], dict[str, Checked]]
+Classifier = Callable[[list[Email], dict[str, Any]], Awaitable[dict[str, Checked]]]
 
 
 class JobsReason(StrEnum):
@@ -59,6 +59,8 @@ class JobsReason(StrEnum):
     sheet_write_failed = "sheet_write_failed"
     sheet_rows_moved = "sheet_rows_moved"
     gmail_error = "gmail_error"
+    dry_run = "jobs_dry_run"  # not read in a dry run (decided 2026-11-25): no Gmail, no session, no sheet
+    not_connected = "jobs_not_connected"  # on, but no Gmail or sheet client yet (before M18 steps 6-7)
     session_failed = "jobs_session_failed"
     more_waiting = "jobs_more_waiting"  # not a failure: the rest is read next run
 
@@ -79,11 +81,24 @@ class JobsOutcome:
     sessions: int = 0
     more: bool = False
     window_moved: bool = False
+    events: list[tuple[str, str]] = field(default_factory=list)  # (what happened, row_id), for the brief
+
+    @property
+    def failed(self) -> bool:
+        """FR-62: the run ends partial. Mail left for the next run isn't a failure."""
+        return self.status == "partial" and self.reason not in (None, JobsReason.more_waiting)
 
 
-def rows_view(rows: Rows) -> dict[str, Any]:
-    """`get_job_rows` (ARCHITECTURE §14.2): enough for Claude to say which row an email is about."""
+def rows_view(rows: Rows, jobs: JobsState | None = None, batch: list[Email] | None = None) -> dict[str, Any]:
+    """`get_job_rows` (ARCHITECTURE §14.2): enough for Claude to say which row an email is about. With the
+    batch, also `threads`: the Tab 2 row of each email's Gmail thread (`thread_row_ref` in get_job_emails)."""
+    threads = {}
+    for e in batch or []:
+        rid = jobs.row_for_thread(e.thread_id) if jobs else None
+        if rid and rows.by_id(rid) is not None:
+            threads[e.email_id] = rid
     return {
+        "threads": threads,
         "applications": [
             {"row_ref": r.row_id, "company": r.get(COMPANY), "job_title": r.get(JOB_TITLE), "job_id": r.get(JOB_ID), "status": r.get(STATUS)}
             for r in rows.tab(Tab.applications)
@@ -111,7 +126,7 @@ def _readback_ok(sheets: SheetsClient, sid: str, rows: Rows) -> bool:
     return True
 
 
-def run_jobs(
+async def run_jobs(
     data_dir: Path,
     prefs: Preferences,
     now: datetime,
@@ -125,19 +140,19 @@ def run_jobs(
 ) -> JobsOutcome:
     """One jobs step. `after` and `origin=backfill` are the backfill's window and rule (FR-60, step 4).
     Returns what the brief and the reminder planning need; logs counts only (S-30)."""
-    out = _run(data_dir, prefs, now, gmail=gmail, sheets=sheets, classify=classify, after=after, origin=origin)
+    out = await _run(data_dir, prefs, now, gmail=gmail, sheets=sheets, classify=classify, after=after, origin=origin)
     if log:
         c = out.counts
         log.event(
             "jobs", status=out.reason.value if out.reason else out.status, fetched=out.fetched, excluded=out.excluded, emails=out.emails,
-            sessions=out.sessions, rows_new=c.applications + c.direct, rows_updated=c.rejections + c.closures + c.actions + c.direct_updates,
+            sessions=out.sessions, rows_new=c.applications + c.direct + c.checks, rows_updated=c.rejections + c.closures + c.actions + c.direct_updates,
             not_understood=c.not_understood, final_ignored=c.final_ignored, suspicious=c.suspicious, unknown_actions=len(out.unknown),
             job_reminders=len(out.reminders), assigned=0 if out.rows is None else out.rows.assigned, more=out.more, window_moved=out.window_moved,
         )
     return out
 
 
-def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin) -> JobsOutcome:  # noqa: C901 - the steps in order
+async def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin) -> JobsOutcome:  # noqa: C901 - the steps in order
     jp, tz = prefs.jobs, prefs.tz
     today = now.astimezone(tz).date()
     backfill = origin is RowOrigin.backfill
@@ -187,7 +202,7 @@ def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin) -> Job
     for b in range(0, len(texts), BATCH):
         batch = [Email(f"e-{i + 1:03d}", h.message_id, h.thread_id, h, text) for i, (h, text) in enumerate(texts[b : b + BATCH])]
         try:
-            results = classify(batch, rows_view(rows))
+            results = await classify(batch, rows_view(rows, jobs, batch))
         except JobsSessionError:
             out.status, out.reason = "partial", JobsReason.session_failed
             break
@@ -199,7 +214,7 @@ def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin) -> Job
             else:
                 tracker.apply(email, sender_rules(checked, email, jp))
             handled.add(email.gmail_id)
-    out.counts = tracker.counts
+    out.counts, out.events = tracker.counts, tracker.events
 
     # 6. One sheet write, read back, then jobs.json
     cells, appends = tracker.changes()

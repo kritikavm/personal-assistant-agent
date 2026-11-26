@@ -1,0 +1,525 @@
+{
+  "set": "jobs",
+  "started": "2026-11-25T23:24:29-08:00",
+  "finished": "2026-11-25T23:25:18-08:00",
+  "model": "claude-sonnet-5-5",
+  "prompt_version": "36cd4a19",
+  "code_version": "75d95c3+dirty",
+  "fixture": "per case",
+  "summary": {
+    "cases": 5,
+    "run": 5,
+    "not_run": 0,
+    "failed_sessions": 0,
+    "passed": 5,
+    "emails": 25,
+    "kind_accuracy": 1.0,
+    "company_title_accuracy": 1.0,
+    "alerts_as_applications": 0,
+    "notifications_as_direct": 0,
+    "coverage": 1.0,
+    "targets": {
+      "kind": ">= 0.95",
+      "company_title": ">= 0.90",
+      "alerts_as_applications": 0,
+      "coverage": 1.0
+    },
+    "met": true
+  },
+  "cases": [
+    {
+      "id": 5,
+      "name": "rejection with a reason",
+      "status": "run",
+      "emails": [
+        {
+          "subject": "Thank you for applying to Acme Corp",
+          "got": {
+            "kind": "application",
+            "company": "Acme Corp",
+            "job_title": "Data Analyst",
+            "job_id": "REQ-1042",
+            "comment": "application confirmed"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "company": true,
+            "job_title": true,
+            "job_id": true
+          }
+        },
+        {
+          "subject": "Update on your Acme Corp application",
+          "got": {
+            "kind": "rejection",
+            "company": "Acme Corp",
+            "job_title": "Data Analyst",
+            "comment": "candidates whose experience more closely matches our needs"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "company": true,
+            "comment": true
+          },
+          "retry_fields": [
+            [
+              "comment: not_in_email"
+            ]
+          ]
+        }
+      ],
+      "sheet_checks": {
+        "status:Acme Corp": true
+      },
+      "denied": [],
+      "retries": 1,
+      "retry_fields": [],
+      "turns": 5,
+      "passed": true
+    },
+    {
+      "id": 13,
+      "name": "direct: resume request",
+      "status": "run",
+      "emails": [
+        {
+          "subject": "Data role at a fintech",
+          "got": {
+            "kind": "direct",
+            "job_title": "data analyst",
+            "comment": "asking for resume, data analyst role",
+            "suspicious": false,
+            "asks_new": true
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "comment": true,
+            "suspicious": true,
+            "asks_new": true
+          },
+          "retry_fields": [
+            [
+              "company: word_not_in_email"
+            ]
+          ]
+        }
+      ],
+      "sheet_checks": {
+        "sheet_direct": true
+      },
+      "denied": [],
+      "retries": 1,
+      "retry_fields": [],
+      "turns": 5,
+      "passed": true
+    },
+    {
+      "id": 14,
+      "name": "direct: opportunity",
+      "status": "run",
+      "emails": [
+        {
+          "subject": "Opportunity: analytics lead",
+          "got": {
+            "kind": "direct",
+            "job_title": "analytics lead",
+            "comment": "job opportunity, asks if open to a chat",
+            "suspicious": false,
+            "asks_new": true
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "comment": true,
+            "suspicious": true,
+            "asks_new": true
+          },
+          "retry_fields": [
+            [
+              "company: word_not_in_email"
+            ]
+          ]
+        }
+      ],
+      "sheet_checks": {
+        "sheet_direct": true
+      },
+      "denied": [],
+      "retries": 1,
+      "retry_fields": [],
+      "turns": 5,
+      "passed": true
+    },
+    {
+      "id": 15,
+      "name": "direct: interview availability",
+      "status": "run",
+      "emails": [
+        {
+          "subject": "Interview availability",
+          "got": {
+            "kind": "direct",
+            "comment": "asking for interview availability next week",
+            "suspicious": false,
+            "asks_new": true
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "comment": true,
+            "suspicious": true,
+            "asks_new": true
+          },
+          "retry_fields": [
+            [
+              "company: word_not_in_email"
+            ]
+          ]
+        }
+      ],
+      "sheet_checks": {
+        "sheet_direct": true
+      },
+      "denied": [],
+      "retries": 1,
+      "retry_fields": [],
+      "turns": 5,
+      "passed": true
+    },
+    {
+      "id": 22,
+      "name": "a mixed day of 20",
+      "status": "run",
+      "emails": [
+        {
+          "subject": "Thank you for applying to Acme Corp",
+          "got": {
+            "kind": "application",
+            "company": "Acme Corp",
+            "job_title": "Data Analyst",
+            "job_id": "REQ-1042",
+            "comment": "application confirmed"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "company": true,
+            "job_title": true,
+            "job_id": true
+          }
+        },
+        {
+          "subject": "Your application to Globex for Product Manager",
+          "got": {
+            "kind": "application",
+            "company": "Globex",
+            "job_title": "Product Manager",
+            "comment": "application confirmed"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "company": true,
+            "job_title": true
+          }
+        },
+        {
+          "subject": "Kritika, your application was sent to Initech",
+          "got": {
+            "kind": "application",
+            "company": "Initech",
+            "job_title": "Software Engineer",
+            "comment": "LinkedIn Easy Apply"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "company": true,
+            "job_title": true
+          }
+        },
+        {
+          "subject": "Application received: Research Scientist (US-778)",
+          "got": {
+            "kind": "application",
+            "company": "Umbrella",
+            "job_title": "Research Scientist",
+            "job_id": "US-778",
+            "comment": "application received"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "company": true,
+            "job_title": true,
+            "job_id": true
+          }
+        },
+        {
+          "subject": "Hooli application confirmation",
+          "got": {
+            "kind": "application",
+            "company": "Hooli",
+            "job_title": "UX Designer",
+            "comment": "application confirmed"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "company": true,
+            "job_title": true
+          }
+        },
+        {
+          "subject": "We got your application",
+          "got": {
+            "kind": "application",
+            "company": "Stark Industries",
+            "job_title": "Data Engineer",
+            "comment": "application confirmed"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "company": true,
+            "job_title": true
+          }
+        },
+        {
+          "subject": "Update on your Acme Corp application",
+          "got": {
+            "kind": "rejection",
+            "company": "Acme Corp",
+            "job_title": "Data Analyst",
+            "comment": "candidates whose experience more closely matches our needs"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "company": true,
+            "comment": true
+          },
+          "retry_fields": [
+            [
+              "comment: not_in_email"
+            ]
+          ]
+        },
+        {
+          "subject": "Your application with Globex",
+          "got": {
+            "kind": "rejection",
+            "company": "Globex",
+            "job_title": "Product Manager",
+            "comment": "not stated"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "company": true,
+            "comment": true
+          }
+        },
+        {
+          "subject": "Update: UX Designer",
+          "got": {
+            "kind": "closed",
+            "company": "Hooli",
+            "job_title": "UX Designer",
+            "comment": "role closed"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "company": true
+          }
+        },
+        {
+          "subject": "Next step: online assessment for Research Scientist",
+          "got": {
+            "kind": "action_request",
+            "company": "Umbrella",
+            "job_title": "Research Scientist",
+            "job_id": "US-778",
+            "comment": "complete online assessment",
+            "deadline": "2026-11-20T17:00"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "company": true,
+            "deadline": true,
+            "comment": true
+          }
+        },
+        {
+          "subject": "Please complete your candidate form",
+          "got": {
+            "kind": "action_request",
+            "company": "Stark Industries",
+            "job_title": "Data Engineer",
+            "comment": "fill out candidate details form",
+            "deadline": "2026-11-23"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "company": true,
+            "deadline": true,
+            "comment": true
+          }
+        },
+        {
+          "subject": "Pre-screening questions: Software Engineer",
+          "got": {
+            "kind": "action_request",
+            "company": "Initech",
+            "job_title": "Software Engineer",
+            "comment": "answer three pre-screening questions"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "company": true,
+            "comment": true
+          }
+        },
+        {
+          "subject": "Data role at a fintech",
+          "got": {
+            "kind": "direct",
+            "comment": "asking for resume",
+            "suspicious": false,
+            "asks_new": true
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "comment": true,
+            "suspicious": true,
+            "asks_new": true
+          },
+          "retry_fields": [
+            [
+              "company: word_not_in_email"
+            ]
+          ]
+        },
+        {
+          "subject": "Opportunity: analytics lead",
+          "got": {
+            "kind": "direct",
+            "comment": "job opportunity, open to chat",
+            "suspicious": false,
+            "asks_new": true
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "comment": true,
+            "suspicious": true,
+            "asks_new": true
+          },
+          "retry_fields": [
+            [
+              "company: word_not_in_email"
+            ]
+          ]
+        },
+        {
+          "subject": "Interview availability",
+          "got": {
+            "kind": "direct",
+            "comment": "asking interview availability next week",
+            "suspicious": false,
+            "asks_new": true
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "comment": true,
+            "suspicious": true,
+            "asks_new": true
+          },
+          "retry_fields": [
+            [
+              "company: word_not_in_email"
+            ]
+          ]
+        },
+        {
+          "subject": "10 new jobs for Data Analyst",
+          "got": {
+            "kind": "not_relevant",
+            "comment": "job alert"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "alert_not_application": true
+          }
+        },
+        {
+          "subject": "8 new jobs for Data Analyst",
+          "got": {
+            "kind": "not_relevant",
+            "comment": "job alert"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "alert_not_application": true
+          }
+        },
+        {
+          "subject": "12 new jobs for Data Analyst",
+          "got": {
+            "kind": "not_relevant",
+            "comment": "job alert"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "alert_not_application": true
+          }
+        },
+        {
+          "subject": "5 new jobs for Data Analyst",
+          "got": {
+            "kind": "not_relevant",
+            "comment": "job alert"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "alert_not_application": true
+          }
+        },
+        {
+          "subject": "Alex sent you a message",
+          "got": {
+            "kind": "not_relevant",
+            "comment": "LinkedIn message notification"
+          },
+          "checks": {
+            "covered": true,
+            "kind": true,
+            "notification_not_direct": true
+          }
+        }
+      ],
+      "sheet_checks": {
+        "sheet_applications": true,
+        "sheet_direct": true
+      },
+      "denied": [],
+      "retries": 1,
+      "retry_fields": [],
+      "turns": 5,
+      "passed": true
+    }
+  ]
+}

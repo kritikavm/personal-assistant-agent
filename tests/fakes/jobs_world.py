@@ -5,6 +5,7 @@ by Gmail ID, and runs them through the real S-29 checks, so a scripted result th
 dropped exactly as Claude's would be.
 """
 
+import asyncio
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -27,7 +28,7 @@ class Script:
         self.views: list[dict[str, Any]] = []
         self.problems: list[tuple[str, str]] = []
 
-    def __call__(self, batch: list[Email], view: dict[str, Any]) -> dict[str, Checked]:
+    async def __call__(self, batch: list[Email], view: dict[str, Any]) -> dict[str, Checked]:
         self.batches.append(batch)
         self.views.append(view)
         if self.fail_on_batch is not None and len(self.batches) == self.fail_on_batch:
@@ -61,7 +62,7 @@ class World:
     def run(self, results: dict[int | str, dict[str, Any]] | Script | None = None, *, now: datetime | None = None, log=None, **kw: Any) -> JobsOutcome:
         script = results if isinstance(results, Script) else self.script(results or {})
         self.last_script = script
-        return run_jobs(self.data, self.prefs, now or self.now, gmail=self.gmail, sheets=self.sheets, classify=script, log=log, **kw)
+        return asyncio.run(run_jobs(self.data, self.prefs, now or self.now, gmail=self.gmail, sheets=self.sheets, classify=script, log=log, **kw))
 
     def script(self, results: dict[int | str, dict[str, Any]], **kw: Any) -> Script:
         by_id = {(self.ids[k] if isinstance(k, int) else k): v for k, v in results.items()}

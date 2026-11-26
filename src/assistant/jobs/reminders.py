@@ -70,3 +70,21 @@ def plan_job_reminders(rows: Rows, jobs: JobsState, prefs: Preferences, now: dat
 def job_held(record: ReminderRecord) -> bool:
     """For the reconciler: job reminders it doesn't plan are never deleted (a Done row's stay, FR-58)."""
     return record.source_type is SourceType.job
+
+
+def job_action_lines(rows: Rows, jobs: JobsState, prefs: Preferences, now: datetime) -> list[str]:
+    """The plan's "Job actions" group (FR-61): each row that reminds today, with its deadline if it has one."""
+    tz = prefs.tz
+    today = now.astimezone(tz).date()
+    lines = []
+    for row in reminding_rows(rows, jobs):
+        d = jobs.rows[row.row_id].deadline
+        if isinstance(d, datetime):
+            when = d.astimezone(tz)
+            by = f" (by {when:%H:%M})" if when.date() == today else f" (by {when:%a %-d %b %H:%M})"
+        elif isinstance(d, date):
+            by = " (by today)" if d == today else f" (by {d:%a %-d %b})"
+        else:
+            by = ""
+        lines.append(title_for(row) + by)
+    return lines

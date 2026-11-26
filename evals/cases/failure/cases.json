@@ -1,13 +1,97 @@
 {
   "description": "EVALS §4.6 failure handling (FR-22–FR-25, FR-35, PRD §10.6). Must pass on every run, no reruns. Layer A cases are simulated failures checked by the named pytest tests (no AI); Layer B cases are real `run` sessions: case 1 on the calendar outage fixture, with yesterday's plan (timed meeting and birthday reminders) already in the list and state.json; case 7 with Notes access denied and two lines imported on an earlier day.",
   "cases": [
-    {"id": 1, "layer": "B", "kind": "calendar outage", "fixture": "calendar_outage", "seed_from": "base"},
-    {"id": 2, "layer": "A", "kind": "Reminders access denied / list missing", "tests": ["tests/test_daily_run.py::test_reminders_blocked_still_writes_brief_and_notification", "tests/test_daily_run.py::test_reminders_blocked_with_state_saves_only_last_runs", "tests/test_daily_run.py::test_check_access_crash_blocks_writes"]},
-    {"id": 3, "layer": "A", "kind": "\"Agent Reminders\" not in an allowed account", "tests": ["tests/test_daily_run.py::test_reminders_blocked_still_writes_brief_and_notification[account_not_allowed]"]},
-    {"id": 4, "layer": "A", "kind": "usage unavailable / exhausted", "tests": ["tests/test_daily_run.py::test_ai_failure_writes_nothing", "tests/test_daily_run.py::test_cli_scheduled_failure_notifies_with_the_type_only", "tests/test_runner.py::test_limit_hit_or_overage_stops_at_once"]},
-    {"id": 5, "layer": "A", "kind": "malformed AI output", "tests": ["tests/test_daily_run.py::test_malformed_output_one_retry_then_fails_with_field_paths_only", "tests/test_daily_run.py::test_invalid_then_fixed_is_accepted"]},
-    {"id": 6, "layer": "A", "kind": "step limit reached", "tests": ["tests/test_daily_run.py::test_ai_failure_writes_nothing"]},
-    {"id": 7, "layer": "B", "kind": "Notes access denied (M17)", "fixture": "notes_unavailable", "seed_notes": {"reads": [{"notes": [{"id": "x-coredata://FAKE-STORE/ICNote/p1", "text": "Agent Inbox\nbook dentist\nrenew passport"}]}]}},
-    {"id": 8, "layer": "A", "kind": "Notes unavailable: no import, nothing completed (M17)", "tests": ["tests/test_inbox_run.py::test_notes_unavailable_imports_and_completes_nothing", "tests/test_inbox_run.py::test_a_crashing_notes_client_is_an_error", "tests/test_inbox_run.py::test_invalid_state_means_the_notes_are_not_read"]}
+    {
+      "id": 1,
+      "layer": "B",
+      "kind": "calendar outage",
+      "fixture": "calendar_outage",
+      "seed_from": "base"
+    },
+    {
+      "id": 2,
+      "layer": "A",
+      "kind": "Reminders access denied / list missing",
+      "tests": [
+        "tests/test_daily_run.py::test_reminders_blocked_still_writes_brief_and_notification",
+        "tests/test_daily_run.py::test_reminders_blocked_with_state_saves_only_last_runs",
+        "tests/test_daily_run.py::test_check_access_crash_blocks_writes"
+      ]
+    },
+    {
+      "id": 3,
+      "layer": "A",
+      "kind": "\"Agent Reminders\" not in an allowed account",
+      "tests": [
+        "tests/test_daily_run.py::test_reminders_blocked_still_writes_brief_and_notification[account_not_allowed]"
+      ]
+    },
+    {
+      "id": 4,
+      "layer": "A",
+      "kind": "usage unavailable / exhausted",
+      "tests": [
+        "tests/test_daily_run.py::test_ai_failure_writes_nothing",
+        "tests/test_daily_run.py::test_cli_scheduled_failure_notifies_with_the_type_only",
+        "tests/test_runner.py::test_limit_hit_or_overage_stops_at_once"
+      ]
+    },
+    {
+      "id": 5,
+      "layer": "A",
+      "kind": "malformed AI output",
+      "tests": [
+        "tests/test_daily_run.py::test_malformed_output_one_retry_then_fails_with_field_paths_only",
+        "tests/test_daily_run.py::test_invalid_then_fixed_is_accepted"
+      ]
+    },
+    {
+      "id": 6,
+      "layer": "A",
+      "kind": "step limit reached",
+      "tests": [
+        "tests/test_daily_run.py::test_ai_failure_writes_nothing"
+      ]
+    },
+    {
+      "id": 7,
+      "layer": "B",
+      "kind": "Notes access denied (M17)",
+      "fixture": "notes_unavailable",
+      "seed_notes": {
+        "reads": [
+          {
+            "notes": [
+              {
+                "id": "x-coredata://FAKE-STORE/ICNote/p1",
+                "text": "Agent Inbox\nbook dentist\nrenew passport"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "layer": "A",
+      "kind": "Notes unavailable: no import, nothing completed (M17)",
+      "tests": [
+        "tests/test_inbox_run.py::test_notes_unavailable_imports_and_completes_nothing",
+        "tests/test_inbox_run.py::test_a_crashing_notes_client_is_an_error",
+        "tests/test_inbox_run.py::test_invalid_state_means_the_notes_are_not_read"
+      ]
+    },
+    {
+      "id": 9,
+      "layer": "B",
+      "flow": "jobs",
+      "kind": "jobs session usage fails after batch 1 (M18)",
+      "emails": {
+        "fixture": "mail_window",
+        "first": 25
+      },
+      "window": true,
+      "sessions": 1
+    }
   ]
 }

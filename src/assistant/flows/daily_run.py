@@ -29,6 +29,10 @@ from assistant.integrations.notes import NotesClient, NotesRead, NotesStatus
 from assistant.integrations.notify import Notifier
 from assistant.integrations.reminders import AGENT_LIST, ReminderAccess, RemindersClient
 from assistant.logging_setup import BRIEFS_DIR, RunLog
+from assistant.jobs.flow import Classifier, JobsOutcome, JobsReason, run_jobs
+from assistant.jobs.reminders import job_action_lines, job_held, title_for
+from assistant.integrations.gmail import GmailClient
+from assistant.integrations.sheets import COMMENT, COMPANY, JOB_TITLE, SENDER, SheetsClient
 from assistant.plan import build_day_plan, held
 from assistant.planner import ApplyResult, Diff, Plan, Skip, apply_diff, reconcile
 from assistant.schemas import CalendarEvent, CalendarResult, DailyPlanProposal, Preferences, Task
@@ -60,6 +64,7 @@ class Brief:
     tasks_available: bool
     reminders: str = ""  # one line about what happened to reminders
     notes: "NotesBrief | None" = None  # M17: what came in from the Notes inbox
+    jobs: "list[str] | None" = None  # M18 (FR-61): the Jobs section's lines, code-filled; None = jobs off
 
 
 @dataclass
@@ -72,6 +77,80 @@ class NotesBrief:
     held: int = 0  # removed lines held back by the guard (Q2)
     other_lines: int = 0  # new lines read as headings or not tasks
     saved: bool = True  # false on a dry run or when the tasks write failed
+
+@dataclass
+class JobsClients:
+    """M18: what the jobs step needs. Real Gmail and Sheets clients come in steps 7 and 6; `classify`
+    defaults to the real `jobs` session (`jobs.session.make_classifier`)."""
+
+    gmail: GmailClient
+    sheets: SheetsClient
+    classify: Classifier | None = None
+
+
+JOBS_GAPS = {
+    JobsReason.state_invalid: "data/jobs.json is invalid (see backups/); nothing was read or written.",
+    JobsReason.not_set_up: "the job tracker sheet isn't set up; run `assistant jobs setup`.",
+    JobsReason.not_connected: "Gmail and the sheet aren't connected yet.",
+    JobsReason.sheet_trashed: "the job tracker sheet is in the Drive trash; restore it, or run `assistant jobs setup --new`.",
+    JobsReason.sheet_missing: "the job tracker sheet wasn't found; run `assistant jobs setup --new` if it was deleted.",
+    JobsReason.sheet_no_access: "the job tracker sheet can't be opened (run `assistant auth google`).",
+    JobsReason.sheet_error: "the job tracker sheet couldn't be read.",
+    JobsReason.sheet_layout: "a column in the job tracker sheet was renamed or deleted",
+    JobsReason.sheet_write_failed: "the job tracker sheet couldn't be written; the next run reads the same mail again.",
+    JobsReason.sheet_rows_moved: "rows moved while the sheet was being written (sorted mid-run?); the next run repairs it.",
+    JobsReason.gmail_error: "Gmail couldn't be read; the next run catches up.",
+    JobsReason.session_failed: "the jobs session stopped (usage or an error); the rest of the mail is read next run.",
+}
+
+
+def jobs_gap(out: JobsOutcome) -> str | None:
+    if not out.failed:
+        return None
+    why = JOBS_GAPS.get(out.reason, out.reason.value if out.reason else "unknown")
+    if out.reason is JobsReason.sheet_layout:
+        why += f" ({', '.join(out.missing_columns)}); nothing was written."
+    return f"Jobs not updated: {why}"
+
+
+def jobs_lines(out: JobsOutcome, prefs: Preferences, now: datetime) -> list[str]:
+    """FR-61: new applications, rejections, closures, action items, direct emails, suspicious count, plus the
+    rows whose My action I need to set (Q10, Q11). Code only; Claude's brief text never sees email."""
+    if out.reason is JobsReason.dry_run:
+        return ["Not read in a dry run."]
+    if out.rows is None:
+        return ["Not read this run (see data gaps)."]
+    rows = out.rows
+    labels = {"application": "New application", "rejection": "Rejected", "closed": "Closed", "interview": "Interview scheduled"}
+    lines = []
+    for what, rid in out.events:
+        row = rows.by_id(rid)
+        if row is None or what == "suspicious":
+            continue
+        if what in labels:
+            text = " - ".join(p for p in (row.get(COMPANY), row.get(JOB_TITLE)) if p)
+            comment = row.get(COMMENT) if what == "rejection" else ""
+            lines.append(f"{labels[what]}: {text}" + (f" ({comment})" if comment else ""))
+        elif what == "direct":
+            lines.append(f"Direct email: {row.get(SENDER)} - {row.get(COMMENT)}")
+        elif what == "check":
+            text = " - ".join(p for p in (row.get(COMPANY), row.get(JOB_TITLE)) if p)
+            lines.append(f"Check: {text} (a request naming only the company, which was previously rejected or closed; added as a new row)")
+    for line in job_action_lines(rows, out.jobs, prefs, now):
+        lines.append(f"To do: {line}")
+    c = out.counts
+    if c.suspicious:
+        lines.append(f"{c.suspicious} suspicious email(s) marked in the sheet, with no reminder.")
+    for row in out.unknown:
+        lines.append(f"Unknown action: {title_for(row)} (set My action to To do, In progress or Done)")
+    if c.not_understood:
+        lines.append(f"{c.not_understood} email(s) not understood; check them in Gmail.")
+    if c.final_ignored:
+        lines.append(f"{c.final_ignored} email(s) about a Rejected or Closed row, not applied.")
+    if out.more:
+        lines.append("More new mail is waiting; the next run reads it.")
+    return lines
+
 
 def todays_events(snap: Snapshot) -> list[CalendarEvent]:
     """Every event overlapping today, all-day ones first."""
@@ -242,6 +321,8 @@ def render(brief: Brief, tz) -> str:
             if not n.saved:
                 lines.append("Not saved (dry run or a failed write).")
             section("From Notes", lines, "Nothing new.")
+    if brief.jobs is not None:
+        section("Jobs", [_line(x) for x in brief.jobs], "Nothing new.")
     if brief.data_gaps:
         section("Data gaps", [_line(g) for g in brief.data_gaps], "")
     if brief.reminders:
@@ -301,6 +382,7 @@ class RunResult:
     error_paths: list[list[str]] = field(default_factory=list)
     denied_tools: list[str] = field(default_factory=list)  # tool calls the permission gate refused
     inbox: list[LineResult] = field(default_factory=list)  # M17: what each new Notes line became
+    jobs: JobsOutcome | None = None  # M18: the jobs step (None when jobs are off)
 
 
 def already_ran_today(data_dir: Path, today: date) -> bool:
@@ -409,6 +491,7 @@ async def daily_run(
     session: Session = run_session,
     clock: Callable[[], datetime] | None = None,
     notes: NotesClient,
+    jobs: JobsClients | None = None,
 ) -> RunResult:
     """One daily run. Raises AgentFailure if the AI step fails; then nothing but log lines was written.
 
@@ -424,9 +507,28 @@ async def daily_run(
         return RunResult(skipped=True)
     return await inbox_run(
         data_dir, prefs, now, trigger=trigger, dry_run=dry_run, calendar=calendar, calendar_error=calendar_error,
-        reminders=reminders, notes=notes, notifier=notifier, log=log, session=session, clock=clock,
+        reminders=reminders, notes=notes, notifier=notifier, log=log, session=session, clock=clock, jobs=jobs,
     )  # fmt: skip
 
+
+
+# --- The jobs step (ARCHITECTURE §14.4) ---------------------------------------------------
+
+
+async def jobs_step(data_dir: Path, prefs: Preferences, now: datetime, *, dry_run: bool, clients: JobsClients | None, log: RunLog | None) -> JobsOutcome | None:
+    """None when jobs are off (FR-46: nothing changes). A dry run skips it: no Gmail, no session, no sheet."""
+    if not prefs.jobs.enabled:
+        return None
+    if dry_run:
+        return JobsOutcome("skipped", JobsReason.dry_run)
+    if clients is None:
+        return JobsOutcome("partial", JobsReason.not_connected)
+    classify = clients.classify
+    if classify is None:
+        from assistant.jobs.session import make_classifier
+
+        classify = make_classifier(prefs, now, cwd=data_dir, log=log)
+    return await run_jobs(data_dir, prefs, now, gmail=clients.gmail, sheets=clients.sheets, classify=classify, log=log)
 
 
 # --- The Notes inbox and the daily plan (ARCHITECTURE §13.4) -------------------------------
@@ -492,8 +594,10 @@ async def inbox_run(
     log: RunLog | None,
     session: Session,
     clock: Callable[[], datetime],
+    jobs: JobsClients | None = None,
 ) -> RunResult:
-    """ARCHITECTURE §13.4. Order of writes: tasks (import and completions), Reminders, state.json, brief, notification."""
+    """ARCHITECTURE §13.4, §14.4. Order of writes: tasks (import and completions), the job sheet and jobs.json,
+    Reminders, state.json, brief, notification."""
     tz = prefs.tz
     today = now.astimezone(tz).date()
     pre = preflight(data_dir, prefs, now, calendar, calendar_error, reminders, dry_run, log)
@@ -533,17 +637,24 @@ async def inbox_run(
         )
 
     snap.tasks = [*snap.tasks, *new_tasks]  # the brief lists and the plan include what was just imported
+    jobs_out = await jobs_step(data_dir, prefs, now, dry_run=dry_run, clients=jobs, log=log)
     events = snap.calendar.events if snap.calendar.available else []
     calendar_ok, tasks_ok = snap.calendar.available, snap.tasks_error is None
-    plan = build_day_plan(prefs, events, snap.tasks, now, calendar_ok=calendar_ok, tasks_ok=tasks_ok)
+    job_lines = job_action_lines(jobs_out.rows, jobs_out.jobs, prefs, now) if jobs_out and jobs_out.rows is not None else []
+    plan = build_day_plan(prefs, events, snap.tasks, now, calendar_ok=calendar_ok, tasks_ok=tasks_ok, job_lines=job_lines)
+    if jobs_out is not None:
+        plan.reminders = sorted([*plan.reminders, *jobs_out.reminders], key=lambda r: (r.fire_at, r.key))
     if log:
         log.event("reminders_planned", count=len(plan.reminders), skipped=sum(plan.skipped_defaults.values()))
     late_plan = plan.skipped_defaults.get(Skip.after_its_day, 0) > 0
-    keep = held(calendar_ok=calendar_ok, tasks_ok=tasks_ok, keep_plan=today.isoformat() if late_plan else None)
+    day_keep = held(calendar_ok=calendar_ok, tasks_ok=tasks_ok, keep_plan=today.isoformat() if late_plan else None)
+    keep = lambda r: job_held(r) or day_keep(r)  # noqa: E731 - job reminders are never deleted (FR-58)
     diff = reconcile(plan.reminders, pre.state, now, held=keep) if pre.state is not None else None
 
     due, late = task_lists(snap)
     gaps = code_gaps(snap, pre.blocked) + ([notes_gap(intake.problem, prefs)] if intake.problem else []) + gaps_extra
+    if jobs_out is not None and (gap := jobs_gap(jobs_out)):
+        gaps.append(gap)
     brief = Brief(
         day=today,
         generated=now,
@@ -567,10 +678,12 @@ async def inbox_run(
         )
         if prefs.notes_inbox.enabled
         else None,
+        jobs=jobs_lines(jobs_out, prefs, now) if jobs_out is not None else None,
     )
     result = RunResult(brief=brief, proposal=proposal, plan=plan, diff=diff, blocked=pre.blocked, session=session_result,
                        error_paths=error_paths, denied_tools=denied, inbox=results)  # fmt: skip
-    partial = degraded(snap, pre.blocked) or intake.problem is not None or write_failed
+    partial = degraded(snap, pre.blocked) or intake.problem is not None or write_failed or (jobs_out is not None and jobs_out.failed)
+    result.jobs = jobs_out
 
     if dry_run:
         brief.reminders = _reminders_line(diff, None, pre.blocked, True, late_plan)

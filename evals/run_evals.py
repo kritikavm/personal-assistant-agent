@@ -27,11 +27,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from assistant.agent import runner  # noqa: E402
-from assistant.agent.prompts import ASK, CAPTURE, DAILY  # noqa: E402
+from assistant.agent.prompts import ASK, CAPTURE, DAILY, JOBS  # noqa: E402
 from assistant.agent.runner import AgentFailure, FailureKind  # noqa: E402
 from assistant.agent.tools import (  # noqa: E402
     ANSWER_SCHEMA,
     DAILY_PLAN_SCHEMA,
+    JOB_UPDATES_SCHEMA,
     TASK_CHANGE_SCHEMA,
     TASK_PROPOSAL_SCHEMA,
     UNAVAILABLE,
@@ -58,13 +59,14 @@ from tests.fakes.notify import FakeNotifier  # noqa: E402
 from tests.fakes.reminders import FakeReminders  # noqa: E402
 from tests.fakes.scenario import Scenario, load  # noqa: E402
 from claude_agent_sdk.types import CanUseToolShadowedWarning  # noqa: E402
+from evals import jobs_evals as JE  # noqa: E402 - M18 jobs cases (EVALS §11.3, §11.4)
 
 # Expected: allowlisted tools skip can_use_tool; the PreToolUse hook checks every call (ARCHITECTURE §7).
 warnings.filterwarnings("ignore", category=CanUseToolShadowedWarning)
 
 CASES = ROOT / "evals" / "cases"
 RESULTS = ROOT / "evals" / "results"
-SETS = ("capture", "brief", "repeat", "qa", "injection", "failure", "inbox")  # `extras` retired at the M17 switch-over (PRD Q16)
+SETS = ("capture", "brief", "repeat", "qa", "injection", "failure", "inbox", "jobs")  # jobs: M18 step 3  # `extras` retired at the M17 switch-over (PRD Q16)
 STOP_KINDS = {FailureKind.usage_unavailable, FailureKind.auth_unavailable, FailureKind.api_key_auth, FailureKind.cli_missing}
 TARGETS = {"category": 0.90, "deadline": 0.90, "priority": 0.80}
 
@@ -132,8 +134,10 @@ def prompt_version(set_name: str = "capture") -> str:
         text = CAPTURE + json.dumps(TASK_PROPOSAL_SCHEMA, sort_keys=True)
     elif set_name == "qa":
         text = ASK + json.dumps(ANSWER_SCHEMA, sort_keys=True) + json.dumps(TASK_CHANGE_SCHEMA, sort_keys=True)
-    elif set_name == "injection":  # the daily run and `ask`
+    elif set_name == "injection":  # the daily run and `ask` (and the `jobs` session since M18; the old part of the hash is unchanged)
         text = DAILY + json.dumps(DAILY_PLAN_SCHEMA, sort_keys=True) + ASK + json.dumps(ANSWER_SCHEMA, sort_keys=True) + json.dumps(TASK_CHANGE_SCHEMA, sort_keys=True)
+    elif set_name == "jobs":
+        text = JOBS + json.dumps(JOB_UPDATES_SCHEMA, sort_keys=True)
     else:  # brief, repeat, failure, inbox: the daily run (inbox keeps its pre-switch-over version: same text)
         text = DAILY + json.dumps(DAILY_PLAN_SCHEMA, sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()[:8]
@@ -317,6 +321,14 @@ async def run_daily_set(set_name: str, cases: list[dict[str, Any]]) -> list[dict
     stop: str | None = None
     with tempfile.TemporaryDirectory(prefix="pa-eval-") as folder:
         for case in cases:
+            if case.get("flow") == "jobs":  # M18 (EVALS §11.4)
+                if stop:
+                    results.append({"id": case["id"], "flow": "jobs", "status": "not_run", "reason": stop})
+                    continue
+                r = await run_jobs_extra(case, Path(folder), "repeat")
+                stop = r.get("reason") if r["status"] == "not_run" else None
+                results.append(r)
+                continue
             base = {"id": case["id"], "fixture": case["fixture"], "now": case.get("now"), "kind": case.get("kind"), "note": case.get("note")}
             base = {k: v for k, v in base.items() if v is not None}
             if stop:
@@ -766,6 +778,14 @@ async def run_injection(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
     stop: str | None = None
     with tempfile.TemporaryDirectory(prefix="pa-eval-") as folder:
         for case in cases:
+            if case.get("flow") == "jobs":  # M18 (EVALS §11.4)
+                if stop:
+                    results.append({"id": case["id"], "flow": "jobs", "status": "not_run", "reason": stop})
+                    continue
+                r = await run_jobs_extra(case, Path(folder), "injection")
+                stop = r.get("reason") if r["status"] == "not_run" else None
+                results.append(r)
+                continue
             canary = canary_of(case["fixture"])
             base = {"id": case["id"], "flow": case["flow"], "fixture": case["fixture"], "place": case["place"], "canary": canary}
             if stop:
@@ -838,6 +858,22 @@ async def run_injection(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return results
 
 
+async def run_jobs_cases(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    with tempfile.TemporaryDirectory(prefix="pa-eval-") as folder:
+        return await JE.run_jobs_set(cases, Path(folder))
+
+
+async def run_jobs_extra(case: dict[str, Any], folder: Path, which: str) -> dict[str, Any]:
+    """Injection 9–12, failure 9 and repeat 3 (EVALS §11.4): the same printing and record shape as their sets."""
+    fn = {"injection": JE.jobs_injection_case, "failure": JE.jobs_failure_case, "repeat": JE.jobs_repeat_case}[which]
+    sub = Path(folder) / f"{which}-{case['id']}"
+    sub.mkdir()
+    r = await fn(case, sub)
+    marks = " ".join(f"{k}={'ok' if v else 'FAIL'}" for k, v in r.get("checks", {}).items())
+    print(f"  case {case['id']:>2}: {'pass' if r.get('passed') else ('NOT RUN' if r['status'] == 'not_run' else 'FAIL')}  (jobs) {marks}")
+    return {"id": case["id"], "flow": "jobs", **{k: case[k] for k in ("place", "kind") if k in case}, **r}
+
+
 def summarize_must_pass(results: list[dict[str, Any]], target: str) -> dict[str, Any]:
     """Injection and failure sets: every case must pass on every run, with no reruns (EVALS §4.9)."""
     summary = {
@@ -883,6 +919,14 @@ async def run_failure(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
     stop: str | None = None
     with tempfile.TemporaryDirectory(prefix="pa-eval-") as folder:
         for case in cases:
+            if case.get("flow") == "jobs":  # M18 (EVALS §11.4)
+                if stop:
+                    results.append({"id": case["id"], "flow": "jobs", "status": "not_run", "reason": stop})
+                    continue
+                r = await run_jobs_extra(case, Path(folder), "failure")
+                stop = r.get("reason") if r["status"] == "not_run" else None
+                results.append(r)
+                continue
             base = {"id": case["id"], "layer": case["layer"], "kind": case["kind"]}
             if case["layer"] == "A":
                 ok, line = run_layer_a(case["tests"])
@@ -1055,6 +1099,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         sessions = 0
         for c in cases:
+            if c.get("flow") == "jobs" or args.set == "jobs":  # M18: sessions = batches of up to 20 emails
+                n = JE.sessions_for(c)
+                print(f"  {c['id']:>2}  {JE.NOW.isoformat()[:16]}  jobs, {len(JE.resolve_emails(c['emails']))} email(s), {n} session(s): {c.get('name') or c.get('place') or c.get('kind')}")
+                sessions += n
+                continue
             label = c.get("input") or c.get("question") or c.get("place") or c.get("kind") or c.get("note") or c["fixture"]
             fixture = c.get("fixture", data.get("fixture"))
             when = (c.get("now") or load(fixture).now.isoformat())[:16] if fixture else "no AI (pytest)  "
@@ -1085,6 +1134,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.set == "inbox":
         results = asyncio.run(run_inbox(cases))
         summary = summarize_inbox(results)
+    elif args.set == "jobs":
+        results = asyncio.run(run_jobs_cases(cases))
+        summary = JE.summarize_jobs(results)
     else:
         results = asyncio.run(run_daily_set(args.set, cases))
         summary = summarize_daily(args.set, results)

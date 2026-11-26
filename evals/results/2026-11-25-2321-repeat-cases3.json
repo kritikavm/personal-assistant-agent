@@ -1,0 +1,35 @@
+{
+  "set": "repeat",
+  "started": "2026-11-25T23:21:07-08:00",
+  "finished": "2026-11-25T23:21:23-08:00",
+  "model": "claude-sonnet-5-5",
+  "prompt_version": "8d246607",
+  "code_version": "75d95c3+dirty",
+  "fixture": "per case",
+  "summary": {
+    "cases": 1,
+    "run": 1,
+    "not_run": 0,
+    "failed_sessions": 0,
+    "passed": 1,
+    "target": "0 duplicates",
+    "met": true
+  },
+  "cases": [
+    {
+      "id": 3,
+      "flow": "jobs",
+      "kind": "two runs with the 1 h overlap on 25 emails (M18)",
+      "status": "run",
+      "rows": 25,
+      "sessions": 2,
+      "checks": {
+        "second_run_reads_nothing_new": true,
+        "no_duplicate_rows": true,
+        "reminders_not_duplicated": true,
+        "window_moved": true
+      },
+      "passed": true
+    }
+  ]
+}

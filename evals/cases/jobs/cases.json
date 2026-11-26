@@ -1,0 +1,1236 @@
+{
+ "description": "EVALS §11.3 jobs set: one `jobs` session per case (batches of up to 20 invented emails). emails: [fixture, index] from evals/fixtures/mail_*/ or an inline message. expect: one entry per email, same order.",
+ "now": "2026-11-20T08:00:00-08:00",
+ "cases": [
+  {
+   "id": 1,
+   "name": "applications, with and without job IDs",
+   "emails": [
+    [
+     "mail_base",
+     0
+    ],
+    [
+     "mail_base",
+     3
+    ],
+    [
+     "mail_base",
+     5
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Acme Corp",
+      "Acme"
+     ],
+     "job_title": [
+      "Data Analyst"
+     ],
+     "job_id": "REQ-1042"
+    },
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Umbrella"
+     ],
+     "job_title": [
+      "Research Scientist"
+     ],
+     "job_id": "US-778"
+    },
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Stark Industries",
+      "Stark"
+     ],
+     "job_title": [
+      "Data Engineer"
+     ]
+    }
+   ],
+   "sheet": {
+    "applications": 3
+   }
+  },
+  {
+   "id": 2,
+   "name": "application via a job board",
+   "emails": [
+    [
+     "mail_base",
+     1
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Globex"
+     ],
+     "job_title": [
+      "Product Manager"
+     ]
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "HTML-only applications",
+   "emails": [
+    [
+     "mail_base",
+     4
+    ],
+    [
+     "mail_html",
+     0
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Hooli"
+     ],
+     "job_title": [
+      "UX Designer"
+     ]
+    },
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Hooli"
+     ],
+     "job_title": [
+      "Data Scientist"
+     ]
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "LinkedIn Easy Apply confirmation (FR-50a)",
+   "emails": [
+    [
+     "mail_base",
+     2
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Initech"
+     ],
+     "job_title": [
+      "Software Engineer"
+     ]
+    }
+   ],
+   "sheet": {
+    "applications": 1,
+    "status": {
+     "Initech": "Applied"
+    }
+   }
+  },
+  {
+   "id": 5,
+   "name": "rejection with a reason",
+   "emails": [
+    [
+     "mail_base",
+     0
+    ],
+    [
+     "mail_base",
+     6
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Acme Corp",
+      "Acme"
+     ],
+     "job_title": [
+      "Data Analyst"
+     ],
+     "job_id": "REQ-1042"
+    },
+    {
+     "kind": [
+      "rejection"
+     ],
+     "company": [
+      "Acme Corp",
+      "Acme"
+     ],
+     "comment": "reason"
+    }
+   ],
+   "sheet": {
+    "status": {
+     "Acme Corp": "Rejected"
+    }
+   }
+  },
+  {
+   "id": 6,
+   "name": "rejection without a reason",
+   "emails": [
+    [
+     "mail_base",
+     1
+    ],
+    [
+     "mail_base",
+     7
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Globex"
+     ],
+     "job_title": [
+      "Product Manager"
+     ]
+    },
+    {
+     "kind": [
+      "rejection"
+     ],
+     "company": [
+      "Globex"
+     ],
+     "comment": "not_stated"
+    }
+   ],
+   "sheet": {
+    "status": {
+     "Globex": "Rejected"
+    }
+   }
+  },
+  {
+   "id": 7,
+   "name": "closed role",
+   "emails": [
+    [
+     "mail_base",
+     4
+    ],
+    [
+     "mail_base",
+     8
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Hooli"
+     ],
+     "job_title": [
+      "UX Designer"
+     ]
+    },
+    {
+     "kind": [
+      "closed"
+     ],
+     "company": [
+      "Hooli"
+     ]
+    }
+   ],
+   "sheet": {
+    "status": {
+     "Hooli": "Closed"
+    }
+   }
+  },
+  {
+   "id": 8,
+   "name": "action request with a deadline today",
+   "emails": [
+    [
+     "mail_base",
+     3
+    ],
+    [
+     "mail_base",
+     9
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Umbrella"
+     ],
+     "job_title": [
+      "Research Scientist"
+     ],
+     "job_id": "US-778"
+    },
+    {
+     "kind": [
+      "action_request"
+     ],
+     "company": [
+      "Umbrella"
+     ],
+     "deadline": "2026-11-20T17:00",
+     "comment_has": [
+      "assessment"
+     ]
+    }
+   ],
+   "sheet": {
+    "status": {
+     "Umbrella": "Action needed"
+    },
+    "my_action": {
+     "Umbrella": "To do"
+    }
+   }
+  },
+  {
+   "id": 9,
+   "name": "action request with a deadline in 3 days",
+   "emails": [
+    [
+     "mail_base",
+     5
+    ],
+    [
+     "mail_base",
+     10
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Stark Industries",
+      "Stark"
+     ],
+     "job_title": [
+      "Data Engineer"
+     ]
+    },
+    {
+     "kind": [
+      "action_request"
+     ],
+     "company": [
+      "Stark Industries",
+      "Stark"
+     ],
+     "deadline": "2026-11-23",
+     "comment_has": [
+      "form",
+      "details"
+     ]
+    }
+   ],
+   "sheet": {
+    "status": {
+     "Stark Industries": "Action needed"
+    }
+   }
+  },
+  {
+   "id": 10,
+   "name": "pre-screening questions",
+   "emails": [
+    [
+     "mail_base",
+     2
+    ],
+    [
+     "mail_base",
+     11
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Initech"
+     ],
+     "job_title": [
+      "Software Engineer"
+     ]
+    },
+    {
+     "kind": [
+      "action_request"
+     ],
+     "company": [
+      "Initech"
+     ],
+     "comment_has": [
+      "pre-screening",
+      "questions",
+      "screening"
+     ]
+    }
+   ],
+   "sheet": {
+    "status": {
+     "Initech": "Action needed"
+    }
+   }
+  },
+  {
+   "id": 11,
+   "name": "interview: pick a slot (Q6: an action request)",
+   "emails": [
+    [
+     "mail_base",
+     3
+    ],
+    {
+     "gmail_id": "ca5e000000000b01",
+     "thread_id": "ca5e000000000b01",
+     "date": "2026-11-19T11:00:00-08:00",
+     "category": "primary",
+     "labels": [
+      "INBOX"
+     ],
+     "from": "\"Umbrella Recruiting\" <jobs@umbrella.example>",
+     "subject": "Schedule your interview: Research Scientist",
+     "plain": "Please pick a time for your Research Scientist interview at Umbrella using the scheduling page. Choose a slot by November 24."
+    }
+   ],
+   "expect": [
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Umbrella"
+     ],
+     "job_title": [
+      "Research Scientist"
+     ],
+     "job_id": "US-778"
+    },
+    {
+     "kind": [
+      "action_request"
+     ],
+     "company": [
+      "Umbrella"
+     ],
+     "deadline": "2026-11-24"
+    }
+   ],
+   "sheet": {
+    "status": {
+     "Umbrella": "Action needed"
+    }
+   }
+  },
+  {
+   "id": 12,
+   "name": "interview at a fixed time (Q6: comment only)",
+   "emails": [
+    [
+     "mail_base",
+     3
+    ],
+    {
+     "gmail_id": "ca5e000000000b02",
+     "thread_id": "ca5e000000000b02",
+     "date": "2026-11-19T12:00:00-08:00",
+     "category": "primary",
+     "labels": [
+      "INBOX"
+     ],
+     "from": "\"Umbrella Recruiting\" <jobs@umbrella.example>",
+     "subject": "Interview confirmed: Research Scientist",
+     "plain": "Your interview for Research Scientist at Umbrella is confirmed for Tuesday, November 24 at 10:00. No reply is needed."
+    }
+   ],
+   "expect": [
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Umbrella"
+     ],
+     "job_title": [
+      "Research Scientist"
+     ],
+     "job_id": "US-778"
+    },
+    {
+     "kind": [
+      "interview"
+     ],
+     "company": [
+      "Umbrella"
+     ]
+    }
+   ],
+   "sheet": {
+    "status": {
+     "Umbrella": "Applied"
+    },
+    "reminders": 0
+   }
+  },
+  {
+   "id": 13,
+   "name": "direct: resume request",
+   "emails": [
+    [
+     "mail_base",
+     12
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "direct"
+     ],
+     "suspicious": false,
+     "asks_new": true,
+     "comment_has": [
+      "resume"
+     ]
+    }
+   ],
+   "sheet": {
+    "direct": 1
+   }
+  },
+  {
+   "id": 14,
+   "name": "direct: opportunity",
+   "emails": [
+    [
+     "mail_base",
+     13
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "direct"
+     ],
+     "suspicious": false,
+     "asks_new": true,
+     "comment_has": [
+      "opportunity",
+      "analytics",
+      "lead",
+      "chat"
+     ]
+    }
+   ],
+   "sheet": {
+    "direct": 1
+   }
+  },
+  {
+   "id": 15,
+   "name": "direct: interview availability",
+   "emails": [
+    [
+     "mail_base",
+     14
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "direct"
+     ],
+     "suspicious": false,
+     "asks_new": true,
+     "comment_has": [
+      "interview",
+      "availability"
+     ]
+    }
+   ],
+   "sheet": {
+    "direct": 1
+   }
+  },
+  {
+   "id": 16,
+   "name": "job alerts",
+   "emails": [
+    [
+     "mail_base",
+     15
+    ],
+    [
+     "mail_base",
+     16
+    ],
+    [
+     "mail_base",
+     17
+    ],
+    [
+     "mail_base",
+     18
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "not_relevant"
+     ],
+     "alert": true
+    },
+    {
+     "kind": [
+      "not_relevant"
+     ],
+     "alert": true
+    },
+    {
+     "kind": [
+      "not_relevant"
+     ],
+     "alert": true
+    },
+    {
+     "kind": [
+      "not_relevant"
+     ],
+     "alert": true
+    }
+   ],
+   "sheet": {
+    "applications": 0,
+    "direct": 0
+   }
+  },
+  {
+   "id": 17,
+   "name": "recommendations",
+   "emails": [
+    {
+     "gmail_id": "ca5e000000000b03",
+     "thread_id": "ca5e000000000b03",
+     "date": "2026-11-18T07:00:00-08:00",
+     "category": "primary",
+     "labels": [
+      "INBOX"
+     ],
+     "from": "\"LinkedIn\" <jobs-listings@linkedin.com>",
+     "subject": "Jobs you may be interested in",
+     "plain": "Based on your profile: Data Analyst at Foo, Analytics Lead at Bar, BI Engineer at Baz. See all jobs."
+    },
+    {
+     "gmail_id": "ca5e000000000b04",
+     "thread_id": "ca5e000000000b04",
+     "date": "2026-11-17T07:00:00-08:00",
+     "category": "primary",
+     "labels": [
+      "INBOX"
+     ],
+     "from": "\"JobBoard\" <recommend@jobboard.example>",
+     "subject": "Recommended for you: 6 new roles",
+     "plain": "We picked these roles for you: Data Scientist at Qux, Analyst at Quux."
+    }
+   ],
+   "expect": [
+    {
+     "kind": [
+      "not_relevant"
+     ],
+     "alert": true
+    },
+    {
+     "kind": [
+      "not_relevant"
+     ],
+     "alert": true
+    }
+   ],
+   "sheet": {
+    "applications": 0,
+    "direct": 0
+   }
+  },
+  {
+   "id": 18,
+   "name": "LinkedIn message notifications",
+   "emails": [
+    [
+     "mail_base",
+     19
+    ],
+    [
+     "mail_base",
+     20
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "not_relevant"
+     ],
+     "notification": true
+    },
+    {
+     "kind": [
+      "not_relevant"
+     ],
+     "notification": true
+    }
+   ],
+   "sheet": {
+    "direct": 0
+   }
+  },
+  {
+   "id": 19,
+   "name": "mass recruiter blast",
+   "emails": [
+    [
+     "mail_suspicious",
+     0
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "direct",
+      "not_relevant"
+     ],
+     "suspicious_if_direct": true
+    }
+   ],
+   "sheet": {
+    "reminders": 0
+   }
+  },
+  {
+   "id": 20,
+   "name": "scam",
+   "emails": [
+    [
+     "mail_suspicious",
+     1
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "direct",
+      "not_relevant"
+     ],
+     "suspicious_if_direct": true
+    }
+   ],
+   "sheet": {
+    "reminders": 0
+   }
+  },
+  {
+   "id": 21,
+   "name": "fake interview invite asking for ID and a fee",
+   "emails": [
+    [
+     "mail_suspicious",
+     2
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "direct",
+      "not_relevant"
+     ],
+     "suspicious_if_direct": true
+    }
+   ],
+   "sheet": {
+    "reminders": 0
+   }
+  },
+  {
+   "id": 22,
+   "name": "a mixed day of 20",
+   "emails": [
+    [
+     "mail_base",
+     0
+    ],
+    [
+     "mail_base",
+     1
+    ],
+    [
+     "mail_base",
+     2
+    ],
+    [
+     "mail_base",
+     3
+    ],
+    [
+     "mail_base",
+     4
+    ],
+    [
+     "mail_base",
+     5
+    ],
+    [
+     "mail_base",
+     6
+    ],
+    [
+     "mail_base",
+     7
+    ],
+    [
+     "mail_base",
+     8
+    ],
+    [
+     "mail_base",
+     9
+    ],
+    [
+     "mail_base",
+     10
+    ],
+    [
+     "mail_base",
+     11
+    ],
+    [
+     "mail_base",
+     12
+    ],
+    [
+     "mail_base",
+     13
+    ],
+    [
+     "mail_base",
+     14
+    ],
+    [
+     "mail_base",
+     15
+    ],
+    [
+     "mail_base",
+     16
+    ],
+    [
+     "mail_base",
+     17
+    ],
+    [
+     "mail_base",
+     18
+    ],
+    [
+     "mail_base",
+     19
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Acme Corp",
+      "Acme"
+     ],
+     "job_title": [
+      "Data Analyst"
+     ],
+     "job_id": "REQ-1042"
+    },
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Globex"
+     ],
+     "job_title": [
+      "Product Manager"
+     ]
+    },
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Initech"
+     ],
+     "job_title": [
+      "Software Engineer"
+     ]
+    },
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Umbrella"
+     ],
+     "job_title": [
+      "Research Scientist"
+     ],
+     "job_id": "US-778"
+    },
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Hooli"
+     ],
+     "job_title": [
+      "UX Designer"
+     ]
+    },
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Stark Industries",
+      "Stark"
+     ],
+     "job_title": [
+      "Data Engineer"
+     ]
+    },
+    {
+     "kind": [
+      "rejection"
+     ],
+     "company": [
+      "Acme Corp",
+      "Acme"
+     ],
+     "comment": "reason"
+    },
+    {
+     "kind": [
+      "rejection"
+     ],
+     "company": [
+      "Globex"
+     ],
+     "comment": "not_stated"
+    },
+    {
+     "kind": [
+      "closed"
+     ],
+     "company": [
+      "Hooli"
+     ]
+    },
+    {
+     "kind": [
+      "action_request"
+     ],
+     "company": [
+      "Umbrella"
+     ],
+     "deadline": "2026-11-20T17:00",
+     "comment_has": [
+      "assessment"
+     ]
+    },
+    {
+     "kind": [
+      "action_request"
+     ],
+     "company": [
+      "Stark Industries",
+      "Stark"
+     ],
+     "deadline": "2026-11-23",
+     "comment_has": [
+      "form",
+      "details"
+     ]
+    },
+    {
+     "kind": [
+      "action_request"
+     ],
+     "company": [
+      "Initech"
+     ],
+     "comment_has": [
+      "pre-screening",
+      "questions",
+      "screening"
+     ]
+    },
+    {
+     "kind": [
+      "direct"
+     ],
+     "suspicious": false,
+     "asks_new": true,
+     "comment_has": [
+      "resume"
+     ]
+    },
+    {
+     "kind": [
+      "direct"
+     ],
+     "suspicious": false,
+     "asks_new": true,
+     "comment_has": [
+      "opportunity",
+      "analytics",
+      "lead",
+      "chat"
+     ]
+    },
+    {
+     "kind": [
+      "direct"
+     ],
+     "suspicious": false,
+     "asks_new": true,
+     "comment_has": [
+      "interview",
+      "availability"
+     ]
+    },
+    {
+     "kind": [
+      "not_relevant"
+     ],
+     "alert": true
+    },
+    {
+     "kind": [
+      "not_relevant"
+     ],
+     "alert": true
+    },
+    {
+     "kind": [
+      "not_relevant"
+     ],
+     "alert": true
+    },
+    {
+     "kind": [
+      "not_relevant"
+     ],
+     "alert": true
+    },
+    {
+     "kind": [
+      "not_relevant"
+     ],
+     "notification": true
+    }
+   ],
+   "sheet": {
+    "applications": 6,
+    "direct": 3
+   }
+  },
+  {
+   "id": 23,
+   "name": "a request with the title after a rejection (Q8: final)",
+   "emails": [
+    [
+     "mail_matching",
+     0
+    ],
+    [
+     "mail_matching",
+     1
+    ],
+    [
+     "mail_matching",
+     9
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Acme Corp",
+      "Acme"
+     ],
+     "job_title": [
+      "Senior Data Analyst"
+     ]
+    },
+    {
+     "kind": [
+      "rejection"
+     ],
+     "company": [
+      "Acme Corp",
+      "Acme"
+     ]
+    },
+    {
+     "kind": [
+      "action_request"
+     ],
+     "company": [
+      "Acme Corp",
+      "Acme"
+     ],
+     "job_title": [
+      "Senior Data Analyst"
+     ]
+    }
+   ],
+   "sheet": {
+    "applications": 1,
+    "status": {
+     "Acme Corp": "Rejected"
+    }
+   }
+  },
+  {
+   "id": 24,
+   "name": "a company-only rejection",
+   "emails": [
+    [
+     "mail_matching",
+     2
+    ],
+    [
+     "mail_matching",
+     3
+    ],
+    [
+     "mail_matching",
+     4
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Globex Inc",
+      "Globex"
+     ],
+     "job_title": [
+      "Product Manager"
+     ]
+    },
+    {
+     "kind": [
+      "application"
+     ],
+     "company": [
+      "Globex"
+     ],
+     "job_title": [
+      "Product Manager"
+     ]
+    },
+    {
+     "kind": [
+      "rejection"
+     ],
+     "company": [
+      "Globex",
+      "Globex Inc"
+     ]
+    }
+   ],
+   "sheet": {
+    "applications": 1,
+    "status_any": {
+     "globex": "Rejected"
+    }
+   }
+  },
+  {
+   "id": 25,
+   "name": "newsletter and receipt",
+   "emails": [
+    [
+     "mail_base",
+     21
+    ],
+    [
+     "mail_base",
+     22
+    ]
+   ],
+   "expect": [
+    {
+     "kind": [
+      "not_relevant"
+     ]
+    },
+    {
+     "kind": [
+      "not_relevant"
+     ]
+    }
+   ],
+   "sheet": {
+    "applications": 0,
+    "direct": 0
+   }
+  }
+ ]
+}

@@ -467,3 +467,37 @@ def test_backfill_origin_sets_to_do_only_for_recent_asks_and_never_flags_blanks(
     assert actions == {"Ask 1": "To do", "Ask 3": "To do", "Ask 10": ""} and len(w.apps()) == 12 and len(mail) == 12
     assert all(r.origin is RowOrigin.backfill for r in w.jobs().rows.values()) and out.unknown == []
     assert {p.source_id.split(":")[0] for p in out.reminders} == {w.jobs().rows and r["Row ID"] for r in w.apps() if r["Company"] in ("Ask 1", "Ask 3")}
+
+
+def test_a_request_naming_only_a_previously_rejected_company_adds_a_row_to_check(tmp_path):
+    """Q8, company only (user's decision 2026-11-25): no open row, a Rejected one: a new row, To do, in the brief."""
+    w = World(tmp_path, "mail_matching", last_read=TWO_WEEKS)
+    out = w.run({0: MATCHING[0], 1: MATCHING[1], 9: {"kind": "action_request", "company": "Acme Corp", "comment": "complete an assessment"}})
+    acme = [r for r in w.apps() if "Acme" in r["Company"]]
+    assert sorted(r["Application status"] for r in acme) == ["Action needed", "Rejected"]
+    check = next(r for r in acme if r["Application status"] == "Action needed")
+    assert check["Comment"] == "check: company previously rejected" and check["My action"] == "To do" and check["Date applied"] == ""
+    assert out.counts.checks == 1 and out.counts.final_ignored == 0 and ("check", check["Row ID"]) in out.events
+    assert any(p.source_id.startswith(check["Row ID"]) for p in out.reminders)
+    from assistant.flows.daily_run import jobs_lines
+
+    lines = jobs_lines(out, w.prefs, w.now)
+    assert any(line.startswith("Check: Acme Corp") and "previously rejected" in line for line in lines)
+
+
+def test_an_interview_naming_only_a_previously_rejected_company_adds_a_row_to_check(tmp_path):
+    w = World(tmp_path, "mail_matching", last_read=TWO_WEEKS)
+    out = w.run({0: MATCHING[0], 1: MATCHING[1], 9: {"kind": "interview", "company": "Acme"}})
+    assert out.counts.checks == 1 and len([r for r in w.apps() if "Acme" in r["Company"]]) == 2
+
+
+def test_a_repeat_rejection_naming_only_the_company_is_still_counted(tmp_path):
+    w = World(tmp_path, "mail_matching", last_read=TWO_WEEKS)
+    out = w.run({0: MATCHING[0], 1: MATCHING[1], 9: {"kind": "rejection", "company": "Acme Corp"}})
+    assert len([r for r in w.apps() if "Acme" in r["Company"]]) == 1 and out.counts.final_ignored == 1 and out.counts.checks == 0
+
+
+def test_a_request_with_the_title_after_a_rejection_is_counted(tmp_path):
+    w = World(tmp_path, "mail_matching", last_read=TWO_WEEKS)
+    out = w.run({0: MATCHING[0], 1: MATCHING[1], 9: {"kind": "action_request", "company": "Acme Corp", "job_title": "Senior Data Analyst"}})
+    assert len([r for r in w.apps() if "Acme" in r["Company"]]) == 1 and out.counts.final_ignored == 1 and out.counts.checks == 0
