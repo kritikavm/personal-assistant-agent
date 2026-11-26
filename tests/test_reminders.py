@@ -143,7 +143,7 @@ def test_dates_go_as_mac_local_components(mac_in_tokyo):
     # 09:30 in Los Angeles is 01:30 the next day on a Mac set to Tokyo time: AppleScript dates are Mac-local.
     rec = Recorder((0, RID, ""))
     AppleRemindersClient(rec).create("t", when(9, 30), "n")
-    assert rec.values()[2:] == ["2026", "10", "29", "1", "30", "0"]
+    assert rec.values()[2:8] == ["2026", "10", "29", "1", "30", "0"]
 
 
 def test_read_back_dates_are_mac_local(mac_in_tokyo):

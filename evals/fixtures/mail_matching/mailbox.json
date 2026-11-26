@@ -1,0 +1,162 @@
+{
+ "description": "Matching, merging, company-only rules, finals, and one person writing in two threads",
+ "now": "2026-11-20T08:00:00-08:00",
+ "messages": [
+  {
+   "gmail_id": "18c0000000000035",
+   "thread_id": "18c0000000000035",
+   "date": "2026-11-10T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Acme\" <careers@acme.example>",
+   "subject": "Application received",
+   "plain": "Thanks for applying for Senior Data Analyst at Acme Corp."
+  },
+  {
+   "gmail_id": "18c0000000000036",
+   "thread_id": "18c0000000000036",
+   "date": "2026-11-17T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Acme\" <careers@acme.example>",
+   "subject": "Your application",
+   "plain": "Regarding Sr. Data Analyst: we will not move forward."
+  },
+  {
+   "gmail_id": "18c0000000000037",
+   "thread_id": "18c0000000000037",
+   "date": "2026-11-10T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Globex\" <hr@globex.example>",
+   "subject": "Application received",
+   "plain": "Thanks for applying for Product Manager at Globex Inc."
+  },
+  {
+   "gmail_id": "18c0000000000038",
+   "thread_id": "18c0000000000038",
+   "date": "2026-11-11T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Globex\" <hr@globex.example>",
+   "subject": "Application received",
+   "plain": "Thanks for applying for Product Manager at Globex."
+  },
+  {
+   "gmail_id": "18c0000000000039",
+   "thread_id": "18c0000000000039",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Globex\" <hr@globex.example>",
+   "subject": "Update",
+   "plain": "We have decided not to proceed with your application at Globex."
+  },
+  {
+   "gmail_id": "18c000000000003a",
+   "thread_id": "18c000000000003a",
+   "date": "2026-11-10T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Hooli\" <no-reply@hooli.example>",
+   "subject": "Application received",
+   "plain": "Thanks for applying for UX Designer at Hooli."
+  },
+  {
+   "gmail_id": "18c000000000003b",
+   "thread_id": "18c000000000003b",
+   "date": "2026-11-10T10:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Hooli\" <no-reply@hooli.example>",
+   "subject": "Application received",
+   "plain": "Thanks for applying for UX Researcher at Hooli."
+  },
+  {
+   "gmail_id": "18c000000000003c",
+   "thread_id": "18c000000000003c",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Hooli\" <no-reply@hooli.example>",
+   "subject": "Update",
+   "plain": "We will not be moving forward with your Hooli application."
+  },
+  {
+   "gmail_id": "18c000000000003d",
+   "thread_id": "18c000000000003d",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Vandelay\" <hr@vandelay.example>",
+   "subject": "Update on your application",
+   "plain": "Unfortunately we filled the Importer role at Vandelay."
+  },
+  {
+   "gmail_id": "18c000000000003e",
+   "thread_id": "18c000000000003e",
+   "date": "2026-11-19T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Acme\" <careers@acme.example>",
+   "subject": "One more step",
+   "plain": "Please complete an assessment for Senior Data Analyst at Acme Corp."
+  },
+  {
+   "gmail_id": "18c000000000003f",
+   "thread_id": "7a11ce00000000a1",
+   "date": "2026-11-16T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Riley Park\" <riley@agency.example>",
+   "subject": "Role A: data lead",
+   "plain": "Could you send your resume for a data lead role?"
+  },
+  {
+   "gmail_id": "18c0000000000040",
+   "thread_id": "7a11ce00000000b1",
+   "date": "2026-11-17T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Riley Park\" <riley@agency.example>",
+   "subject": "Role B: analytics manager",
+   "plain": "Separately, are you open to an analytics manager role?"
+  },
+  {
+   "gmail_id": "18c0000000000041",
+   "thread_id": "7a11ce00000000a1",
+   "date": "2026-11-19T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Riley Park\" <riley@agency.example>",
+   "subject": "Re: Role A: data lead",
+   "plain": "Following up: could you also share your notice period?"
+  }
+ ]
+}

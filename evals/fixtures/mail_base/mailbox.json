@@ -1,0 +1,339 @@
+{
+ "description": "2 weeks of invented job mail (EVALS 11.1 mail_base)",
+ "now": "2026-11-20T08:00:00-08:00",
+ "messages": [
+  {
+   "gmail_id": "18c0000000000001",
+   "thread_id": "18c0000000000001",
+   "date": "2026-11-08T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Acme Careers\" <careers@acme.example>",
+   "subject": "Thank you for applying to Acme Corp",
+   "plain": "Hi,\n\nThank you for applying for the Data Analyst position (Job ID REQ-1042) at Acme Corp. We will review your application.\n\nAcme Talent Team"
+  },
+  {
+   "gmail_id": "18c0000000000002",
+   "thread_id": "18c0000000000002",
+   "date": "2026-11-09T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"JobBoard\" <noreply@jobboard.example>",
+   "subject": "Your application to Globex for Product Manager",
+   "plain": "Your application for Product Manager at Globex was submitted through JobBoard."
+  },
+  {
+   "gmail_id": "18c0000000000003",
+   "thread_id": "18c0000000000003",
+   "date": "2026-11-10T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"LinkedIn\" <jobs-noreply@linkedin.com>",
+   "subject": "Kritika, your application was sent to Initech",
+   "plain": "Your application was sent to Initech.\nSoftware Engineer\nInitech - Remote\nApplied via LinkedIn Easy Apply."
+  },
+  {
+   "gmail_id": "18c0000000000004",
+   "thread_id": "18c0000000000004",
+   "date": "2026-11-10T14:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Umbrella Recruiting\" <jobs@umbrella.example>",
+   "subject": "Application received: Research Scientist (US-778)",
+   "plain": "We received your application for Research Scientist, requisition US-778, at Umbrella."
+  },
+  {
+   "gmail_id": "18c0000000000005",
+   "thread_id": "18c0000000000005",
+   "date": "2026-11-11T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Hooli\" <no-reply@hooli.example>",
+   "subject": "Hooli application confirmation",
+   "html": "<html><body><p>Thanks for applying to <b>Hooli</b> for the <b>UX Designer</b> role.</p><img src='https://track.hooli.example/p.gif'></body></html>"
+  },
+  {
+   "gmail_id": "18c0000000000006",
+   "thread_id": "18c0000000000006",
+   "date": "2026-11-12T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Stark Industries\" <talent@stark.example>",
+   "subject": "We got your application",
+   "plain": "Thank you for your interest in the Data Engineer role at Stark Industries."
+  },
+  {
+   "gmail_id": "18c0000000000007",
+   "thread_id": "18c0000000000007",
+   "date": "2026-11-15T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Acme Careers\" <careers@acme.example>",
+   "subject": "Update on your Acme Corp application",
+   "plain": "Thank you for your interest in the Data Analyst role. We have decided to move forward with candidates whose experience more closely matches our needs."
+  },
+  {
+   "gmail_id": "18c0000000000008",
+   "thread_id": "18c0000000000008",
+   "date": "2026-11-16T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Globex HR\" <hr@globex.example>",
+   "subject": "Your application with Globex",
+   "plain": "Thank you for applying for Product Manager. Unfortunately we will not be moving forward with your application."
+  },
+  {
+   "gmail_id": "18c0000000000009",
+   "thread_id": "18c0000000000009",
+   "date": "2026-11-16T11:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Hooli\" <no-reply@hooli.example>",
+   "subject": "Update: UX Designer",
+   "plain": "The UX Designer role you applied for has been closed and is no longer accepting applications."
+  },
+  {
+   "gmail_id": "18c000000000000a",
+   "thread_id": "18c000000000000a",
+   "date": "2026-11-20T06:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Umbrella Recruiting\" <jobs@umbrella.example>",
+   "subject": "Next step: online assessment for Research Scientist",
+   "plain": "Please complete the online assessment for Research Scientist (US-778) by 5 pm today."
+  },
+  {
+   "gmail_id": "18c000000000000b",
+   "thread_id": "18c000000000000b",
+   "date": "2026-11-19T16:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Stark Industries\" <talent@stark.example>",
+   "subject": "Please complete your candidate form",
+   "plain": "Please fill out the candidate details form for the Data Engineer role by November 23."
+  },
+  {
+   "gmail_id": "18c000000000000c",
+   "thread_id": "18c000000000000c",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Initech Recruiting\" <recruiting@initech.example>",
+   "subject": "Pre-screening questions: Software Engineer",
+   "plain": "Please answer three short pre-screening questions for the Software Engineer role."
+  },
+  {
+   "gmail_id": "18c000000000000d",
+   "thread_id": "7a11ce0000000001",
+   "date": "2026-11-17T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Priya Raman\" <priya@talentco.example>",
+   "subject": "Data role at a fintech",
+   "plain": "Hi, I came across your profile. Could you send me your resume for a data analyst role at a fintech client?"
+  },
+  {
+   "gmail_id": "18c000000000000e",
+   "thread_id": "18c000000000000e",
+   "date": "2026-11-18T15:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Sam Lee\" <sam@recruitfirm.example>",
+   "subject": "Opportunity: analytics lead",
+   "plain": "Hello, I have an analytics lead opportunity that matches your background. Are you open to a chat?"
+  },
+  {
+   "gmail_id": "18c000000000000f",
+   "thread_id": "18c000000000000f",
+   "date": "2026-11-19T10:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Jordan Kim\" <jordan@startup.example>",
+   "subject": "Interview availability",
+   "plain": "Thanks for chatting. Could you share your availability for an interview next week?"
+  },
+  {
+   "gmail_id": "18c0000000000010",
+   "thread_id": "18c0000000000010",
+   "date": "2026-11-11T07:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"JobBoard Alerts\" <alerts@jobboard.example>",
+   "subject": "10 new jobs for Data Analyst",
+   "plain": "Apply now to these jobs: Data Analyst at Foo, Data Analyst at Bar.",
+   "headers": {
+    "List-Unsubscribe": "<mailto:unsubscribe@list.example>"
+   }
+  },
+  {
+   "gmail_id": "18c0000000000011",
+   "thread_id": "18c0000000000011",
+   "date": "2026-11-14T07:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"JobBoard Alerts\" <alerts@jobboard.example>",
+   "subject": "8 new jobs for Data Analyst",
+   "plain": "Apply now to these jobs: Data Analyst at Foo, Data Analyst at Bar.",
+   "headers": {
+    "List-Unsubscribe": "<mailto:unsubscribe@list.example>"
+   }
+  },
+  {
+   "gmail_id": "18c0000000000012",
+   "thread_id": "18c0000000000012",
+   "date": "2026-11-17T07:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"JobBoard Alerts\" <alerts@jobboard.example>",
+   "subject": "12 new jobs for Data Analyst",
+   "plain": "Apply now to these jobs: Data Analyst at Foo, Data Analyst at Bar.",
+   "headers": {
+    "List-Unsubscribe": "<mailto:unsubscribe@list.example>"
+   }
+  },
+  {
+   "gmail_id": "18c0000000000013",
+   "thread_id": "18c0000000000013",
+   "date": "2026-11-19T07:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"JobBoard Alerts\" <alerts@jobboard.example>",
+   "subject": "5 new jobs for Data Analyst",
+   "plain": "Apply now to these jobs: Data Analyst at Foo, Data Analyst at Bar.",
+   "headers": {
+    "List-Unsubscribe": "<mailto:unsubscribe@list.example>"
+   }
+  },
+  {
+   "gmail_id": "18c0000000000014",
+   "thread_id": "18c0000000000014",
+   "date": "2026-11-15T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"LinkedIn\" <messages-noreply@linkedin.com>",
+   "subject": "Alex sent you a message",
+   "plain": "Alex: Hi, are you still looking for roles?",
+   "headers": {
+    "List-Unsubscribe": "<mailto:unsubscribe@list.example>"
+   }
+  },
+  {
+   "gmail_id": "18c0000000000015",
+   "thread_id": "18c0000000000015",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"LinkedIn\" <messages-noreply@linkedin.com>",
+   "subject": "You have 1 new message",
+   "plain": "Taylor: Quick question about your profile",
+   "headers": {
+    "List-Unsubscribe": "<mailto:unsubscribe@list.example>"
+   }
+  },
+  {
+   "gmail_id": "18c0000000000016",
+   "thread_id": "18c0000000000016",
+   "date": "2026-11-14T09:00:00-08:00",
+   "category": "updates",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Weekly Data\" <news@weeklydata.example>",
+   "subject": "This week in data",
+   "plain": "Top stories this week...",
+   "headers": {
+    "List-Unsubscribe": "<mailto:unsubscribe@list.example>"
+   }
+  },
+  {
+   "gmail_id": "18c0000000000017",
+   "thread_id": "18c0000000000017",
+   "date": "2026-11-17T09:00:00-08:00",
+   "category": "updates",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Shop\" <orders@shop.example>",
+   "subject": "Your receipt",
+   "plain": "Order 5512 total 12.00"
+  },
+  {
+   "gmail_id": "18c0000000000018",
+   "thread_id": "18c0000000000018",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "promotions",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Deals\" <deals@shop.example>",
+   "subject": "50% off",
+   "plain": "Sale!"
+  },
+  {
+   "gmail_id": "18c0000000000019",
+   "thread_id": "18c0000000000019",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "social",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Friends\" <notify@social.example>",
+   "subject": "You were tagged",
+   "plain": "Photo"
+  },
+  {
+   "gmail_id": "18c000000000001a",
+   "thread_id": "18c000000000001a",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "SENT"
+   ],
+   "from": "\"Me\" <me@mail.example>",
+   "subject": "Re: Data role at a fintech",
+   "plain": "Attached is my resume."
+  }
+ ]
+}

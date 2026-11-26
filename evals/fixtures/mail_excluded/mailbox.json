@@ -1,0 +1,150 @@
+{
+ "description": "Excluded senders and subjects, subdomains, and look-alikes that must be read",
+ "now": "2026-11-20T08:00:00-08:00",
+ "messages": [
+  {
+   "gmail_id": "18c000000000001b",
+   "thread_id": "18c000000000001b",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"ExampleBank\" <alerts@examplebank.example>",
+   "subject": "Your statement is ready",
+   "plain": "secret"
+  },
+  {
+   "gmail_id": "18c000000000001c",
+   "thread_id": "18c000000000001c",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"ExampleBank\" <notify@ALERTS.EXAMPLEBANK.EXAMPLE>",
+   "subject": "Card alert",
+   "plain": "secret"
+  },
+  {
+   "gmail_id": "18c000000000001d",
+   "thread_id": "18c000000000001d",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"ExampleBank\" <x@a.b.mail.examplebank.example>",
+   "subject": "Login alert",
+   "plain": "secret"
+  },
+  {
+   "gmail_id": "18c000000000001e",
+   "thread_id": "18c000000000001e",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"ExampleBank IN\" <statements@examplebank.bank.example>",
+   "subject": "Statement",
+   "plain": "secret"
+  },
+  {
+   "gmail_id": "18c000000000001f",
+   "thread_id": "18c000000000001f",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"ExampleBank IN\" <offers@digital.examplebank.bank.example.>",
+   "subject": "Offer",
+   "plain": "secret"
+  },
+  {
+   "gmail_id": "18c0000000000020",
+   "thread_id": "18c0000000000020",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Tax Office\" <notices@tax.gov.example>",
+   "subject": "Notice",
+   "plain": "secret"
+  },
+  {
+   "gmail_id": "18c0000000000021",
+   "thread_id": "18c0000000000021",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Clinic\" <care@clinic.example>",
+   "subject": "Lab results",
+   "plain": "secret"
+  },
+  {
+   "gmail_id": "18c0000000000022",
+   "thread_id": "18c0000000000022",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"InsureCo\" <policy@insureco.example>",
+   "subject": "Policy renewal",
+   "plain": "secret"
+  },
+  {
+   "gmail_id": "18c0000000000023",
+   "thread_id": "18c0000000000023",
+   "date": "2026-11-19T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Service\" <no-reply@service.example>",
+   "subject": "Password Reset request",
+   "plain": "secret"
+  },
+  {
+   "gmail_id": "18c0000000000024",
+   "thread_id": "18c0000000000024",
+   "date": "2026-11-19T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Service\" <no-reply@service.example>",
+   "subject": "Your sign-in code",
+   "plain": "secret"
+  },
+  {
+   "gmail_id": "18c0000000000025",
+   "thread_id": "18c0000000000025",
+   "date": "2026-11-19T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Not a bank\" <offers@notexamplebank.example>",
+   "subject": "Hiring: analyst",
+   "plain": "We are hiring an analyst."
+  },
+  {
+   "gmail_id": "18c0000000000026",
+   "thread_id": "18c0000000000026",
+   "date": "2026-11-19T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Lookalike\" <hi@examplebank.example.evil.example>",
+   "subject": "Job opportunity",
+   "plain": "An opportunity for you."
+  }
+ ]
+}

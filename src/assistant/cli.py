@@ -160,8 +160,24 @@ def doctor() -> None:
         typer.echo(line)
     typer.echo(_schedule_line(prefs))
     typer.echo(_checks_line(prefs))
+    if prefs is not None:
+        typer.echo(_jobs_line(prefs))
 
     raise typer.Exit(code=1 if errors else 0)
+
+
+def _jobs_line(prefs) -> str:
+    """M18 (step 2): the jobs block, as counts only. The sender lists themselves are never printed."""
+    j = prefs.jobs
+    lists = (
+        f"{len(j.exclude.sender_domains)} excluded sender domain(s), {len(j.exclude.subject_phrases)} excluded subject phrase(s), "
+        f"{len(j.alert_senders)} job-alert sender(s), {len(j.platform_domains)} platform domain(s)"
+    )
+    if not j.enabled:
+        return f"OK    Job tracker: off (jobs.enabled: false); {lists}"
+    if not j.exclude.sender_domains:
+        return f"WARN  Job tracker: on, but no excluded sender domains are listed; {lists}"
+    return f"WARN  Job tracker: on, but Gmail and the sheet aren't connected yet (M18 steps 5-7); {lists}"
 
 
 _ACCESS_FIX = {

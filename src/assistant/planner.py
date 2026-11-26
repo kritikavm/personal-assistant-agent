@@ -107,6 +107,8 @@ class Rule(StrEnum):
     plan = "plan"
     timed_before = "timed_before"
     urgent_check = "urgent_check"
+    job_first = "job_first"  # M18 (FR-58, Q9)
+    job_second = "job_second"
 
 
 @dataclass(frozen=True)
@@ -122,6 +124,7 @@ class PlannedReminder:
     body: str | None = None  # clean notes text, no marker (FR-43); None = a Phase 1 `[pa:]` marker (tests only)
     item_type: ItemType | None = None  # M17: what the reminder is about, recorded in state.json
     anchor: datetime | None = None  # the event start, deadline or birthday it's about; write-time checks only, never stored
+    due: datetime | date | None = None  # M18: a separate due date in Reminders (a job deadline); None = the fire time
 
     @property
     def key(self) -> str:
@@ -133,7 +136,7 @@ class PlannedReminder:
 
     @property
     def content_hash(self) -> str:
-        return content_hash(self.kind, self.key, self.title, fire_at=self.fire_at, notes=self.body)
+        return content_hash(self.kind, self.key, self.title, fire_at=self.fire_at, notes=self.body, due=self.due)
 
 
 class Skip(StrEnum):
@@ -304,6 +307,11 @@ def not_past(p: PlannedReminder, now: datetime, prefs: Preferences) -> PlannedRe
     return replace(p, fire_at=at, quiet=quiet)
 
 
+def _due(p: PlannedReminder) -> dict:
+    """The due-date argument only when a reminder has one (M18), so older clients and calls are unchanged."""
+    return {} if p.due is None else {"due": p.due}
+
+
 def _rekey(state: State, old: PlannedReminder, new: PlannedReminder, reminder_id: str) -> PlannedReminder:
     if new is not old:
         del state.reminders[old.key]
@@ -359,7 +367,7 @@ def apply_diff(
             else:
                 result.past += 1
             return p
-        client.update(reminder_id, q.title, q.fire_at, q.notes)
+        client.update(reminder_id, q.title, q.fire_at, q.notes, **_due(q))
         result.moved += 1
         return q
 
@@ -387,10 +395,10 @@ def apply_diff(
             record = state.reminders[old_key]
             reminder_id = record.reminder_id
             try:
-                client.update(reminder_id, p.title, p.fire_at, p.notes)
+                client.update(reminder_id, p.title, p.fire_at, p.notes, **_due(p))
             except ReminderNotFoundError:
                 result.missing += 1
-                reminder_id = client.create(p.title, p.fire_at, p.notes)
+                reminder_id = client.create(p.title, p.fire_at, p.notes, **_due(p))
             del state.reminders[old_key]
             state.reminders[p.key] = _record(p, reminder_id)  # the write happened, whatever the recheck does
             p = _rekey(state, p, recheck(p, reminder_id), reminder_id)
@@ -400,7 +408,7 @@ def apply_diff(
             p = timed(p)
             if p is None:  # too late (see not_past): not written
                 continue
-            reminder_id = client.create(p.title, p.fire_at, p.notes)
+            reminder_id = client.create(p.title, p.fire_at, p.notes, **_due(p))
             state.reminders[p.key] = _record(p, reminder_id)  # the write happened, whatever the recheck does
             p = _rekey(state, p, recheck(p, reminder_id), reminder_id)
             result.created += 1

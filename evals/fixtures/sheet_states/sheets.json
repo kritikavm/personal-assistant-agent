@@ -1,0 +1,135 @@
+{
+ "description": "Seeded sheets (EVALS 11.1 sheet_states). Row IDs match jobs.json.",
+ "applications": [
+  {
+   "Job ID": "",
+   "Date applied": "2026-11-01",
+   "Job title": "Analyst",
+   "Company": "Todo Co",
+   "Application status": "Action needed",
+   "Comment": "send form",
+   "My action": "To do",
+   "Row ID": "r-000001"
+  },
+  {
+   "Job ID": "",
+   "Date applied": "2026-11-01",
+   "Job title": "Analyst",
+   "Company": "Progress Co",
+   "Application status": "Action needed",
+   "Comment": "assessment",
+   "My action": "In progress",
+   "Row ID": "r-000002"
+  },
+  {
+   "Job ID": "",
+   "Date applied": "2026-11-01",
+   "Job title": "Analyst",
+   "Company": "Done Co",
+   "Application status": "Action needed",
+   "Comment": "form",
+   "My action": "Done",
+   "Row ID": "r-000003"
+  },
+  {
+   "Job ID": "",
+   "Date applied": "2026-11-01",
+   "Job title": "Analyst",
+   "Company": "Blank Run Co",
+   "Application status": "Action needed",
+   "Comment": "form",
+   "My action": "",
+   "Row ID": "r-000004"
+  },
+  {
+   "Job ID": "",
+   "Date applied": "2026-10-01",
+   "Job title": "Analyst",
+   "Company": "Blank Backfill Co",
+   "Application status": "Action needed",
+   "Comment": "form",
+   "My action": "",
+   "Row ID": "r-000005"
+  },
+  {
+   "Job ID": "",
+   "Date applied": "2026-11-01",
+   "Job title": "Analyst",
+   "Company": "Maybe Co",
+   "Application status": "Action needed",
+   "Comment": "form",
+   "My action": "maybe",
+   "Row ID": "r-000006"
+  },
+  {
+   "Job ID": "",
+   "Date applied": "2026-11-02",
+   "Job title": "Engineer",
+   "Company": "Hand Co",
+   "Application status": "Applied",
+   "Comment": "",
+   "My action": "",
+   "Row ID": ""
+  }
+ ],
+ "direct": [
+  {
+   "Sender name": "Dana",
+   "Subject": "Your resume?",
+   "Date received": "2026-11-18",
+   "Comment": "asking for resume",
+   "My action": "To do",
+   "Row ID": "r-000007"
+  }
+ ],
+ "jobs": {
+  "schema_version": 1,
+  "spreadsheet_id": "fake-sheet-0123456789abcdef",
+  "tabs": {
+   "applications": 0,
+   "direct": 1
+  },
+  "last_read": "2026-11-19T08:00:00-08:00",
+  "processed": {},
+  "rows": {
+   "r-000001": {
+    "tab": "applications",
+    "origin": "run",
+    "action_since": "2026-11-18"
+   },
+   "r-000002": {
+    "tab": "applications",
+    "origin": "run",
+    "action_since": "2026-11-18",
+    "deadline": "2026-11-20T15:00:00-08:00"
+   },
+   "r-000003": {
+    "tab": "applications",
+    "origin": "run",
+    "action_since": "2026-11-18"
+   },
+   "r-000004": {
+    "tab": "applications",
+    "origin": "run",
+    "action_since": "2026-11-18"
+   },
+   "r-000005": {
+    "tab": "applications",
+    "origin": "backfill",
+    "action_since": "2026-10-05"
+   },
+   "r-000006": {
+    "tab": "applications",
+    "origin": "run",
+    "action_since": "2026-11-18"
+   },
+   "r-000007": {
+    "tab": "direct",
+    "origin": "run",
+    "thread_id": "abc123def456",
+    "action_since": "2026-11-18",
+    "deadline": "2026-11-21"
+   }
+  }
+ }
+}

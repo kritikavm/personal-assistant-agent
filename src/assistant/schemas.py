@@ -185,6 +185,82 @@ class NotesInboxPrefs(_Strict):
     task_note_prefix: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20, pattern=r"^\w+$")] = "Task"
 
 
+# --- M18 job tracker (PRD §13.10, FR-46–FR-50a) ------------------------------------------------------
+
+_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_DOMAIN_RE = re.compile(rf"(?:{_LABEL}\.)+{_LABEL}")
+_ADDRESS_RE = re.compile(rf"[a-z0-9.!#$%&'*+/=?^_`{{|}}~-]+@{_DOMAIN_RE.pattern}")
+
+
+def normalize_domain(v: str) -> str:
+    """Lowercase, no surrounding spaces, no trailing dot. The one rule for listed and sender domains."""
+    return v.strip().lower().removesuffix(".")
+
+
+def _domain(v: object) -> object:
+    if not isinstance(v, str):
+        raise ValueError("must be a domain like example.com")
+    d = normalize_domain(v)
+    if not _DOMAIN_RE.fullmatch(d):
+        raise ValueError("must be a domain like example.com (no @, no spaces)")  # the value is never echoed
+    return d
+
+
+def _sender(v: object) -> object:
+    """A job-alert sender: an address (exact) or a domain (and its subdomains)."""
+    if not isinstance(v, str):
+        raise ValueError("must be an address or a domain")
+    d = normalize_domain(v)
+    if not (_DOMAIN_RE.fullmatch(d) or _ADDRESS_RE.fullmatch(d)):
+        raise ValueError("must be an address like alerts@example.com or a domain like example.com")
+    return d
+
+
+Domain = Annotated[str, BeforeValidator(_domain)]
+SenderPattern = Annotated[str, BeforeValidator(_sender)]
+SUBJECT_PHRASES_DEFAULT = ["password reset", "verification code", "sign-in code", "one-time password"]
+
+
+def _unique(v: list[str]) -> list[str]:
+    if len({x.lower() for x in v}) != len(v):
+        raise ValueError("contains duplicates")
+    return v
+
+
+class JobsExclude(_Strict):
+    """FR-47, FR-48: never fetched. The real domain list lives only in data/preferences.yaml (Q1)."""
+
+    sender_domains: Annotated[list[Domain], AfterValidator(_unique)] = []
+    subject_phrases: Annotated[list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60, pattern=r'^[^"()\n]+$')]], AfterValidator(_unique)] = SUBJECT_PHRASES_DEFAULT
+
+
+class JobsReminders(_Strict):
+    first: ClockTime = time(10, 0)
+    second: ClockTime = time(16, 0)
+    deadline_before: Duration = timedelta(minutes=120)
+
+    @model_validator(mode="after")
+    def _in_order(self) -> "JobsReminders":
+        if self.first >= self.second:
+            raise ValueError("first must be before second")
+        return self
+
+
+class JobsBackfill(_Strict):
+    months: int = Field(default=2, ge=1, le=2)  # FR-60: 2, or 1 if 2 isn't workable
+    reminder_days: int = Field(default=3, ge=0, le=14)
+
+
+class JobsPrefs(_Strict):
+    enabled: bool = False  # FR-46: off means no Gmail read and no sheet access
+    exclude: JobsExclude = JobsExclude()
+    alert_senders: Annotated[list[SenderPattern], AfterValidator(_unique)] = []  # FR-50a: never an application
+    platform_domains: Annotated[list[Domain], AfterValidator(_unique)] = ["linkedin.com"]  # FR-50a: never direct
+    max_chars: int = Field(default=4000, ge=500, le=20000)
+    reminders: JobsReminders = JobsReminders()
+    backfill: JobsBackfill = JobsBackfill()
+
+
 class Preferences(_Strict):
     timezone: NonEmptyStr
     morning_brief: MorningBrief
@@ -196,6 +272,8 @@ class Preferences(_Strict):
     quiet_hours: TimeRange  # may wrap past midnight, e.g. 22:00–07:00
     plan: PlanPrefs = PlanPrefs()  # M17
     notes_inbox: NotesInboxPrefs = NotesInboxPrefs()  # M17
+    # M18. Excluded from every dump, so the sender lists never reach Claude (get_preferences) or a log.
+    jobs: JobsPrefs = Field(default_factory=JobsPrefs, exclude=True)
 
     @field_validator("timezone")
     @classmethod
@@ -226,6 +304,10 @@ class Preferences(_Strict):
         quiet = [t for t in self.reminders.urgent_checks if (q.start <= t < q.end if q.start < q.end else t >= q.start or t < q.end)]
         if quiet:
             raise ValueError(f"reminders.urgent_checks: {', '.join(f'{t:%H:%M}' for t in quiet)} is inside quiet_hours")
+        j = self.jobs.reminders  # checked only when jobs are on, so the defaults never break a file without a jobs block
+        quiet = [] if not self.jobs.enabled else [t for t in (j.first, j.second) if (q.start <= t < q.end if q.start < q.end else t >= q.start or t < q.end)]
+        if quiet:
+            raise ValueError(f"jobs.reminders: {', '.join(f'{t:%H:%M}' for t in quiet)} is inside quiet_hours")
         return self
 
     @field_validator("calendars", "categories")

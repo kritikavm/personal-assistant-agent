@@ -1,0 +1,150 @@
+{
+ "description": "9 weeks of mail; action items 1, 3 and 10 days old",
+ "now": "2026-11-20T08:00:00-08:00",
+ "messages": [
+  {
+   "gmail_id": "18c00000000000c4",
+   "thread_id": "18c00000000000c4",
+   "date": "2026-11-18T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Co\" <hr@bf0.example>",
+   "subject": "Application received 0",
+   "plain": "Thanks for applying for Analyst at Backfill 0."
+  },
+  {
+   "gmail_id": "18c00000000000c5",
+   "thread_id": "18c00000000000c5",
+   "date": "2026-11-11T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Co\" <hr@bf1.example>",
+   "subject": "Application received 1",
+   "plain": "Thanks for applying for Analyst at Backfill 1."
+  },
+  {
+   "gmail_id": "18c00000000000c6",
+   "thread_id": "18c00000000000c6",
+   "date": "2026-11-04T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Co\" <hr@bf2.example>",
+   "subject": "Application received 2",
+   "plain": "Thanks for applying for Analyst at Backfill 2."
+  },
+  {
+   "gmail_id": "18c00000000000c7",
+   "thread_id": "18c00000000000c7",
+   "date": "2026-10-28T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Co\" <hr@bf3.example>",
+   "subject": "Application received 3",
+   "plain": "Thanks for applying for Analyst at Backfill 3."
+  },
+  {
+   "gmail_id": "18c00000000000c8",
+   "thread_id": "18c00000000000c8",
+   "date": "2026-10-21T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Co\" <hr@bf4.example>",
+   "subject": "Application received 4",
+   "plain": "Thanks for applying for Analyst at Backfill 4."
+  },
+  {
+   "gmail_id": "18c00000000000c9",
+   "thread_id": "18c00000000000c9",
+   "date": "2026-10-14T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Co\" <hr@bf5.example>",
+   "subject": "Application received 5",
+   "plain": "Thanks for applying for Analyst at Backfill 5."
+  },
+  {
+   "gmail_id": "18c00000000000ca",
+   "thread_id": "18c00000000000ca",
+   "date": "2026-10-07T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Co\" <hr@bf6.example>",
+   "subject": "Application received 6",
+   "plain": "Thanks for applying for Analyst at Backfill 6."
+  },
+  {
+   "gmail_id": "18c00000000000cb",
+   "thread_id": "18c00000000000cb",
+   "date": "2026-09-30T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Co\" <hr@bf7.example>",
+   "subject": "Application received 7",
+   "plain": "Thanks for applying for Analyst at Backfill 7."
+  },
+  {
+   "gmail_id": "18c00000000000cc",
+   "thread_id": "18c00000000000cc",
+   "date": "2026-09-23T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Co\" <hr@bf8.example>",
+   "subject": "Application received 8",
+   "plain": "Thanks for applying for Analyst at Backfill 8."
+  },
+  {
+   "gmail_id": "18c00000000000cd",
+   "thread_id": "18c00000000000cd",
+   "date": "2026-11-19T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Co\" <hr@bfa1.example>",
+   "subject": "Next step",
+   "plain": "Please complete the assessment for Analyst at Ask 1."
+  },
+  {
+   "gmail_id": "18c00000000000ce",
+   "thread_id": "18c00000000000ce",
+   "date": "2026-11-17T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Co\" <hr@bfa3.example>",
+   "subject": "Next step",
+   "plain": "Please complete the assessment for Analyst at Ask 3."
+  },
+  {
+   "gmail_id": "18c00000000000cf",
+   "thread_id": "18c00000000000cf",
+   "date": "2026-11-10T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Co\" <hr@bfa10.example>",
+   "subject": "Next step",
+   "plain": "Please complete the assessment for Analyst at Ask 10."
+  }
+ ]
+}

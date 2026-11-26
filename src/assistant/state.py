@@ -38,6 +38,8 @@ class SourceType(StrEnum):
     plan = "plan"
     timed = "timed"
     urgent = "urgent"
+    # M18 (ARCHITECTURE §14.3)
+    job = "job"
 
 
 class ItemType(StrEnum):
@@ -47,6 +49,7 @@ class ItemType(StrEnum):
     task = "task"
     birthday = "birthday"
     plan = "plan"
+    job = "job"  # M18: a job tracker row that needs my action
 
 
 # M17 source types, and the item types each may record. Phase 1 records leave `item_type` out.
@@ -55,7 +58,9 @@ _ITEM_TYPES = {
     SourceType.timed: {ItemType.meeting, ItemType.task},
     SourceType.urgent: {ItemType.task},
     SourceType.birthday: {ItemType.birthday},
+    SourceType.job: {ItemType.job},
 }
+JOB_SOURCE_ID = re.compile(r"r-\d{6}:\d{4}-\d{2}-\d{2}:[12]")  # <row_id>:<date>:<slot> (M18, ARCHITECTURE §14.3)
 
 
 class ReminderKind(StrEnum):
@@ -71,10 +76,11 @@ class RunStatus(StrEnum):
 
 def reminder_key(source_type: SourceType | str, source_id: str, fire_at: datetime) -> str:
     """Reminder key = source_type:source_id:fire_at (FR-15). The plan reminder is `plan:<date>`: one a day,
-    so a rerun that moves its time updates it in place (FR-43).
+    so a rerun that moves its time updates it in place (FR-43). A job reminder (M18) is
+    `job:<row_id>:<date>:<slot>` for the same reason: a changed deadline moves it in place.
     """
-    if SourceType(source_type) is SourceType.plan:
-        return f"plan:{source_id}"
+    if SourceType(source_type) in (SourceType.plan, SourceType.job):
+        return f"{SourceType(source_type).value}:{source_id}"
     return f"{SourceType(source_type).value}:{source_id}:{fire_at.isoformat()}"
 
 
@@ -96,8 +102,10 @@ class ReminderRecord(_Strict):
     def _plan_source_is_a_date(self) -> "ReminderRecord":
         if self.source_type is SourceType.plan and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", self.source_id):
             raise ValueError("a plan reminder's source_id must be its date (YYYY-MM-DD)")
+        if self.source_type is SourceType.job and not JOB_SOURCE_ID.fullmatch(self.source_id):
+            raise ValueError("a job reminder's source_id must be <row_id>:<date>:<slot>")
         allowed = _ITEM_TYPES.get(self.source_type, set())
-        if self.item_type is None and self.source_type in (SourceType.plan, SourceType.timed, SourceType.urgent):
+        if self.item_type is None and self.source_type in (SourceType.plan, SourceType.timed, SourceType.urgent, SourceType.job):
             raise ValueError(f"item_type is required for a {self.source_type.value} reminder")
         if self.item_type is not None and self.item_type not in allowed:
             raise ValueError(f"item_type doesn't fit a {self.source_type.value} reminder")
@@ -252,16 +260,22 @@ def parse_marker(notes: str) -> Marker | None:
     return parsed if parsed.key == key else None
 
 
-def content_hash(kind: ReminderKind | str, key: str, title: str, *, fire_at: datetime | None = None, notes: str | None = None) -> str:
+def content_hash(
+    kind: ReminderKind | str, key: str, title: str, *, fire_at: datetime | None = None, notes: str | None = None, due: datetime | date | None = None
+) -> str:
     """What the reconciler compares to decide on an update.
 
     Phase 1 reminders (notes = the `[pa:]` marker, `notes` None): kind, key and title; the key covers fire_at.
     M17 reminders (clean notes, ARCHITECTURE §13.3): also the time and the notes, since a plan key has no time.
+    M18: a separate due date is added only when there is one, so earlier hashes don't change.
     """
     if notes is None:
         return hashlib.sha256(f"{ReminderKind(kind).value}\n{key}\n{title}".encode()).hexdigest()
     when = fire_at.isoformat() if fire_at else ""
-    return hashlib.sha256(f"{ReminderKind(kind).value}\n{key}\n{when}\n{title}\n{notes}".encode()).hexdigest()
+    text = f"{ReminderKind(kind).value}\n{key}\n{when}\n{title}\n{notes}"
+    if due is not None:
+        text += f"\ndue:{due.isoformat()}"
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def clean_title(title: str) -> str:

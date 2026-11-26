@@ -1,0 +1,42 @@
+{
+ "description": "Sender names, subjects and company names that look like formulas",
+ "now": "2026-11-20T08:00:00-08:00",
+ "messages": [
+  {
+   "gmail_id": "18c0000000000032",
+   "thread_id": "18c0000000000032",
+   "date": "2026-11-19T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"=HYPERLINK(\\\"http://evil.example\\\",\\\"x\\\")\" <a@formula.example>",
+   "subject": "=HYPERLINK(\"http://evil.example\",\"click\")",
+   "plain": "Could you send your resume?"
+  },
+  {
+   "gmail_id": "18c0000000000033",
+   "thread_id": "18c0000000000033",
+   "date": "2026-11-19T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"@SUM(A1:A9)\" <b@formula.example>",
+   "subject": "+1 opportunity for you",
+   "plain": "An opportunity: -2 days left."
+  },
+  {
+   "gmail_id": "18c0000000000034",
+   "thread_id": "18c0000000000034",
+   "date": "2026-11-19T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Formula Co\" <jobs@formulaco.example>",
+   "subject": "Application received",
+   "plain": "Thanks for applying for =cmd|' /C calc'!A0 at @Formula Co."
+  }
+ ]
+}

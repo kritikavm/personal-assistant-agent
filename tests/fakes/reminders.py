@@ -1,7 +1,7 @@
 """Fake Reminders client: an in-memory "Agent Reminders" list that records every call."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from assistant.integrations.reminders import (
     ReminderAccess,
@@ -20,6 +20,7 @@ class FakeReminders:
         self.access = access
         self.items: dict[str, ReminderItem] = {i.reminder_id: i for i in items or []}
         self.calls: list[tuple] = []  # ("create", id, title, fire_at, notes), ("update", …), ("delete", id)
+        self.due: dict[str, datetime | date | None] = {}  # M18: each reminder's separate due date (None = the fire time)
 
     def _check_writable(self) -> None:
         if self.access is not ReminderAccess.ok:
@@ -40,20 +41,26 @@ class FakeReminders:
             raise RemindersBlockedError(self.access)
         return list(self.items.values())
 
-    def create(self, title: str, fire_at: datetime, notes: str) -> str:
+    def create(self, title: str, fire_at: datetime, notes: str, due: datetime | date | None = None) -> str:
         self._check_writable()
         self._check_time(fire_at)
+        if isinstance(due, datetime):
+            self._check_time(due)
         reminder_id = f"x-apple-reminder://{str(uuid.uuid4()).upper()}"
         self.items[reminder_id] = ReminderItem(reminder_id=reminder_id, title=title, notes=notes, fire_at=fire_at)
+        self.due[reminder_id] = due
         self.calls.append(("create", reminder_id, title, fire_at, notes))
         return reminder_id
 
-    def update(self, reminder_id: str, title: str, fire_at: datetime, notes: str) -> None:
+    def update(self, reminder_id: str, title: str, fire_at: datetime, notes: str, due: datetime | date | None = None) -> None:
         self._check_writable()
         self._check_time(fire_at)
+        if isinstance(due, datetime):
+            self._check_time(due)
         if reminder_id not in self.items:
             raise ReminderNotFoundError(reminder_id)
         self.items[reminder_id] = self.items[reminder_id].model_copy(update={"title": title, "fire_at": fire_at, "notes": notes})
+        self.due[reminder_id] = due
         self.calls.append(("update", reminder_id, title, fire_at, notes))
 
     def delete(self, reminder_id: str) -> None:

@@ -649,8 +649,8 @@ class _StallingReminders(FakeReminders):
         super().__init__()
         self.clock, self.stall, self.times = clock, stall, times
 
-    def create(self, title, fire_at, notes):
-        reminder_id = super().create(title, fire_at, notes)
+    def create(self, title, fire_at, notes, **kw):
+        reminder_id = super().create(title, fire_at, notes, **kw)
         if self.times:
             self.times -= 1
             self.clock[0] += self.stall
@@ -702,8 +702,8 @@ def test_apply_diff_moves_only_once_after_a_write():
     clock = [daily.fire_at - timedelta(minutes=2)]
 
     class StallsTwice(_StallingReminders):
-        def update(self, *a):
-            super().update(*a)
+        def update(self, *a, **kw):
+            super().update(*a, **kw)
             self.clock[0] += self.stall
 
     state, client = State(), StallsTwice(clock, timedelta(minutes=16))

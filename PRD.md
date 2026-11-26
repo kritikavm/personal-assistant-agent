@@ -423,6 +423,8 @@ I apply for many jobs. Confirmations, rejections, requests for more details and 
 
   plus the **company**, **job title**, **job ID** (if the email shows one), a short **comment**, a **deadline** if the email states one, and for `direct` whether it is **suspicious** (mass blast or likely scam) and whether it **asks something new**. Code, not Claude, fills the sender name, subject and date from the headers.
 
+- **FR-50a Sender lists (added 2026-11-25).** Two code rules after Claude, from preferences. A sender on `jobs.alert_senders` (an address, or a domain and its subdomains) is never an `application` (starts empty; I fill it). A sender on `jobs.platform_domains` (a domain and its subdomains; default `linkedin.com`) is never `direct`: message notifications from a platform aren't people writing to me. **It only blocks `direct`:** an application confirmation from a platform, such as a LinkedIn Easy Apply "your application was sent to …", still counts as an `application`, and its rejections, closures and requests still apply.
+
 ### 13.4 The sheet
 
 - **FR-51 Created by the agent.** `assistant jobs setup` creates one Google Sheet in my Drive ("Job tracker"), using only the `drive.file` scope, which lets the agent open only files it created (S-26). The sheet's ID is kept in `data/jobs.json`. I keep the sheet open in the browser and can sort, filter and move rows.
@@ -476,6 +478,8 @@ jobs:
   exclude:
     sender_domains: [examplebank.com, alerts.examplebank.in]   # my real list lives in data/preferences.yaml only
     subject_phrases: ["password reset", "verification code", "sign-in code", "one-time password"]
+  alert_senders: []           # job-alert addresses or domains; never an application (I fill it; added 2026-11-25)
+  platform_domains: [linkedin.com]   # never a direct email; applications from them still count (added 2026-11-25)
   max_chars: 4000
   reminders:
     first: "10:00"            # Q9
@@ -519,7 +523,7 @@ jobs:
 | Q10 | My action blank or a typed value. | Only To do and In progress keep the reminders; Done stops them; blank or anything else: no reminders, and the brief lists the row as "unknown action" (except blank on backfilled rows, Q11). |
 | Q11 | Backfilled action items older than 3 days, and 2 months vs 1. | **Decided:** My action left blank for them (no reminders; I set To do if I still need to act), and a blank My action on a **backfilled** row is never flagged in the brief; blanks are flagged only on rows created after the backfill. Months: the dry run shows emails and sessions for 2 and 1; I choose. |
 | Q12 | How the green highlight is done. | A conditional-format rule on the sheet (Status = "Action needed" colours the row). It's a sheet rule, not a cell formula, and follows rows when sorted. |
-| Q13 | Formula injection beyond `RAW`: text starting with `=`, `+`, `-` or `@` becomes a formula if I edit the cell or export to CSV. | Also put a `'` before such values, so they stay text everywhere. |
+| Q13 | Formula injection beyond `RAW`: text starting with `=`, `+`, `-` or `@` becomes a formula if I edit the cell or export to CSV. | Also put a `'` before such values, so they stay text everywhere. Kept 2026-11-25, knowing the `'` shows in the cell (with `RAW` it's stored as a character). |
 | Q14 | Tab 2: one row per sender or per request. | **Decided:** one row per email **thread**, so two opportunities from the same person get two rows; a new message in the thread updates that row. |
 | Q15 | Brief and plan additions (FR-61). | Yes: a "Jobs" section in the brief and a "Job actions" group in the plan notes; nothing in the plan title. |
 | Q16 | Order: M18 vs the M17 open items, the full eval rerun (M16) and the 7-day live check. | The two M17 open items first (small), then M18, then M16 and the 7-day check, so one rerun and one live check cover both. |

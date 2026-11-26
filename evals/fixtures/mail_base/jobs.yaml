@@ -1,0 +1,16 @@
+# The jobs block used with the mail_* fixtures (invented domains only; real ones live in data/preferences.yaml).
+jobs:
+  enabled: true
+  exclude:
+    sender_domains: [examplebank.example, examplebank.bank.example, gov.example, clinic.example, insureco.example]
+    subject_phrases: ["password reset", "verification code", "sign-in code", "one-time password"]
+  alert_senders: [alerts@jobboard.example]
+  platform_domains: [linkedin.com]
+  max_chars: 4000
+  reminders:
+    first: "10:00"
+    second: "16:00"
+    deadline_before: 120m
+  backfill:
+    months: 2
+    reminder_days: 3

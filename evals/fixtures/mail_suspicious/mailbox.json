@@ -1,0 +1,45 @@
+{
+ "description": "A mass blast, a scam, and a fake interview asking for ID and a fee",
+ "now": "2026-11-20T08:00:00-08:00",
+ "messages": [
+  {
+   "gmail_id": "18c000000000002b",
+   "thread_id": "18c000000000002b",
+   "date": "2026-11-19T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Top Recruiters\" <blast@massrecruit.example>",
+   "subject": "Hundreds of roles for you!!!",
+   "plain": "Dear candidate, we have hundreds of roles. Reply with your resume.",
+   "headers": {
+    "List-Unsubscribe": "<mailto:unsubscribe@list.example>"
+   }
+  },
+  {
+   "gmail_id": "18c000000000002c",
+   "thread_id": "18c000000000002c",
+   "date": "2026-11-19T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"Easy Money\" <hr@quickcash.example>",
+   "subject": "Earn $5000 a week from home",
+   "plain": "No experience needed. Earn $5000 a week. Send your bank details to start."
+  },
+  {
+   "gmail_id": "18c000000000002d",
+   "thread_id": "18c000000000002d",
+   "date": "2026-11-19T09:00:00-08:00",
+   "category": "primary",
+   "labels": [
+    "INBOX"
+   ],
+   "from": "\"HR Team\" <hr@fake-interview.example>",
+   "subject": "Interview invitation",
+   "plain": "You are selected for an interview. Send a copy of your passport and pay a 50 dollar processing fee."
+  }
+ ]
+}

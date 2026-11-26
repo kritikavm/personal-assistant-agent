@@ -8,7 +8,7 @@ arguments (`on run argv`), never as script source (S-18, SECURITY §4.1).
 import re
 import subprocess
 from collections.abc import Callable, Sequence
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Protocol, runtime_checkable
 
@@ -62,11 +62,12 @@ class RemindersClient(Protocol):
         """Every reminder in AGENT_LIST, ours (with a [pa:] marker) or not."""
         ...
 
-    def create(self, title: str, fire_at: datetime, notes: str) -> str:
-        """Create a reminder in AGENT_LIST and return its ID."""
+    def create(self, title: str, fire_at: datetime, notes: str, due: datetime | date | None = None) -> str:
+        """Create a reminder in AGENT_LIST and return its ID. `due` (M18): a separate due date-time, or a
+        date for an all-day due date; None = due at the fire time, as before."""
         ...
 
-    def update(self, reminder_id: str, title: str, fire_at: datetime, notes: str) -> None: ...
+    def update(self, reminder_id: str, title: str, fire_at: datetime, notes: str, due: datetime | date | None = None) -> None: ...
 
     def delete(self, reminder_id: str) -> None: ...
 
@@ -155,13 +156,23 @@ on run argv
 end run
 """
 
+# The due date (M18, ARCHITECTURE §14.1) comes as 7 more argv values: a mode, then date components.
+# "same" = due at the alert time (every reminder before M18), "time" = a separate due date-time,
+# "day" = an all-day due date (a deadline with no time). The components are ignored for "same".
 CREATE_SCRIPT = _DATE_HANDLER + _LIST_HANDLER + """
 on run argv
-    set {t, n, y, mo, d, h, mi, s} to argv
+    set {t, n, y, mo, d, h, mi, s, dm, dy, dmo, dd, dh, dmi, ds} to argv
     set dt to makeDate(y, mo, d, h, mi, s)
+    set due to dt
+    if dm is "time" or dm is "day" then set due to makeDate(dy, dmo, dd, dh, dmi, ds)
     set theList to agentList()
     tell application "Reminders"
-        set r to make new reminder at end of reminders of theList with properties {name:t, body:n, remind me date:dt, due date:dt}
+        if dm is "day" then
+            set r to make new reminder at end of reminders of theList with properties {name:t, body:n, remind me date:dt}
+            set allday due date of r to due
+        else
+            set r to make new reminder at end of reminders of theList with properties {name:t, body:n, remind me date:dt, due date:due}
+        end if
         return id of r
     end tell
 end run
@@ -169,15 +180,21 @@ end run
 
 UPDATE_SCRIPT = _DATE_HANDLER + _LIST_HANDLER + """
 on run argv
-    set {rid, t, n, y, mo, d, h, mi, s} to argv
+    set {rid, t, n, y, mo, d, h, mi, s, dm, dy, dmo, dd, dh, dmi, ds} to argv
     set dt to makeDate(y, mo, d, h, mi, s)
+    set due to dt
+    if dm is "time" or dm is "day" then set due to makeDate(dy, dmo, dd, dh, dmi, ds)
     set theList to agentList()
     tell application "Reminders"
         set r to (first reminder of theList whose id is rid)
         set name of r to t
         set body of r to n
+        if dm is "day" then
+            set allday due date of r to due
+        else
+            set due date of r to due
+        end if
         set remind me date of r to dt
-        set due date of r to dt
     end tell
     return "ok"
 end run
@@ -210,6 +227,20 @@ def _date_args(fire_at: datetime) -> list[str]:
         raise ValueError("fire_at must be timezone-aware")
     local = fire_at.astimezone()  # AppleScript dates are in the Mac's own time zone
     return [str(v) for v in (local.year, local.month, local.day, local.hour, local.minute, local.second)]
+
+
+DUE_MODES = ("same", "time", "day")
+
+
+def _due_args(due: datetime | date | None) -> list[str]:
+    """The 7 due-date argv values: mode, then Mac-local components (zeros when unused)."""
+    if due is None:
+        return ["same", "0", "0", "0", "0", "0", "0"]
+    if isinstance(due, datetime):
+        return ["time", *_date_args(due)]
+    if isinstance(due, date):
+        return ["day", str(due.year), str(due.month), str(due.day), "0", "0", "0"]
+    raise ValueError("due must be a date, a timezone-aware datetime, or None")
 
 
 def _parse_date(text: str) -> datetime | None:
@@ -281,11 +312,11 @@ class AppleRemindersClient:
         self._writable()
         return parse_items(self._script(LIST_SCRIPT))
 
-    def create(self, title: str, fire_at: datetime, notes: str) -> str:
-        return self._script(CREATE_SCRIPT, clean(title), clean(notes), *_date_args(fire_at))
+    def create(self, title: str, fire_at: datetime, notes: str, due: datetime | date | None = None) -> str:
+        return self._script(CREATE_SCRIPT, clean(title), clean(notes), *_date_args(fire_at), *_due_args(due))
 
-    def update(self, reminder_id: str, title: str, fire_at: datetime, notes: str) -> None:
-        self._script(UPDATE_SCRIPT, reminder_id, clean(title), clean(notes), *_date_args(fire_at))
+    def update(self, reminder_id: str, title: str, fire_at: datetime, notes: str, due: datetime | date | None = None) -> None:
+        self._script(UPDATE_SCRIPT, reminder_id, clean(title), clean(notes), *_date_args(fire_at), *_due_args(due))
 
     def delete(self, reminder_id: str) -> None:
         self._script(DELETE_SCRIPT, reminder_id)
