@@ -321,3 +321,16 @@ def test_changes_never_write_my_action_except_to_do():
     cells, appends = Tracker(rows, jobs, TZ, today=TODAY).changes()
     my_action = [(c.row, c.value) for c in cells if c.column == "My action"]
     assert my_action == [(5, "To do")]
+
+
+@pytest.mark.parametrize("kind", ["direct", "not_relevant"])
+def test_company_title_and_job_id_are_dropped_for_direct_and_not_relevant(kind):
+    """Decision 2026-11-25: these kinds never use them, so they're dropped, not checked (no retry)."""
+    valid, problems = check({"email_id": "e-001", "kind": kind, "company": "Talentco Inc", "job_title": "x" * 500, "job_id": "NOPE-9"})
+    r = valid["e-001"].result
+    assert problems == [] and r.company is None and r.job_title is None and r.job_id is None
+
+
+def test_the_rejection_reason_check_stays_strict():
+    valid, problems = check({"email_id": "e-001", "kind": "rejection", "company": "Acme Corp", "comment": "they chose someone else"})
+    assert problems == [("results[0].comment", 'must be "not stated" or words from the email')] and valid == {}

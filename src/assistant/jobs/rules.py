@@ -53,6 +53,7 @@ CELL_MAX = 200
 COMMENT_MAX = 60
 DEADLINE_MAX = timedelta(days=90)
 FORMULA_START = ("=", "+", "-", "@")  # Q13
+UNUSED_FOR_DIRECT = ("company", "job_title", "job_id")  # direct and not_relevant rows never use these (2026-11-25)
 
 
 class JobKind(StrEnum):
@@ -139,6 +140,8 @@ def check_results(raw: Any, emails: dict[str, Email], row_refs: set[str], tz: Zo
     seen: set[str] = set()
     for i, item in enumerate(raw["results"]):
         path = f"results[{i}]"
+        if isinstance(item, dict) and item.get("kind") in (JobKind.direct.value, JobKind.not_relevant.value):
+            item = {k: v for k, v in item.items() if k not in UNUSED_FOR_DIRECT}  # not used for these kinds: dropped, not checked
         try:
             r = JobResult.model_validate(item)
         except ValidationError as e:
