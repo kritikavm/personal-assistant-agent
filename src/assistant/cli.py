@@ -69,6 +69,8 @@ check_app = typer.Typer(help="Re-checks that use no AI.", no_args_is_help=True)
 app.add_typer(check_app, name="check")
 inbox_app = typer.Typer(help="The Apple Notes inbox (read-only; no AI).", no_args_is_help=True)
 app.add_typer(inbox_app, name="inbox")
+jobs_app = typer.Typer(help="The Gmail job tracker (M18; Gmail read-only).", no_args_is_help=True)
+app.add_typer(jobs_app, name="jobs")
 
 
 @app.callback()
@@ -1106,3 +1108,110 @@ def inbox_accept_removals(yes: bool = typer.Option(False, "--yes", "-y", help="D
         typer.echo(f"Reminders can't be used now ({plan.blocked_reminders}); the next daily run removes their reminders.")
     elif applied and applied.error:
         raise _fail([f"a Reminders delete failed ({applied.error}); the next daily run tries again"])
+
+
+# --- jobs backfill (PRD FR-60, ARCHITECTURE §14.5, M18 step 4) --------------------------------------------
+
+
+def interactive() -> bool:
+    """A terminal that can answer the backfill's question (tests patch this)."""
+    import sys
+
+    return sys.stdin.isatty()
+
+
+def backfill_now(tz) -> datetime:
+    return datetime.now(tz)  # tests patch this
+
+
+def jobs_clients(prefs: Preferences, data_dir: Path):
+    """(Gmail, Sheets) clients, or None. The real ones come in M18 steps 6-7; tests patch this."""
+    return None
+
+
+_COUNT_NAMES = (("applications", "applications"), ("rejections", "rejections"), ("closures", "closures"), ("actions", "action requests"),
+                ("interviews", "interviews"), ("checks", "rows to check"), ("direct", "direct emails"), ("direct_updates", "direct updates"),
+                ("suspicious", "suspicious"), ("duplicates", "duplicates"), ("final_ignored", "about a final row"), ("not_understood", "not understood"))  # fmt: skip
+
+
+@jobs_app.command("backfill")
+def jobs_backfill(
+    months: int | None = typer.Option(None, "--months", min=1, max=2, help="1 or 2 calendar months back (default: jobs.backfill.months)."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Counts only: reads Gmail IDs and headers, never email text, and writes nothing."),
+) -> None:
+    """Fill the job sheet from the last 1 or 2 months of Gmail, once (FR-60). Asks before reading."""
+    from assistant.jobs.backfill import BackfillRefused, count_window, run_backfill
+    from assistant.jobs.backfill import dry_run as backfill_dry_run
+    from assistant.jobs.session import make_classifier
+    from assistant.jobs.store import JobsStateError, load_jobs
+    from assistant.integrations.gmail import GmailError
+
+    data_dir = config.default_data_dir()
+    try:
+        start = startup_checks(data_dir)
+    except (BillingCredentialError, ScopeError) as e:
+        raise _fail([str(e)]) from None
+    except config.PreferencesError as e:
+        raise _fail([f"preferences: {p}" for p in e.problems]) from None
+    prefs = start.prefs
+    n = months or prefs.jobs.backfill.months
+    clients = jobs_clients(prefs, data_dir)
+    if clients is None:
+        raise _fail(["Gmail and the job sheet aren't connected yet (M18 steps 5-7). Nothing was read."])
+    gmail, sheets = clients
+    now = backfill_now(prefs.tz)
+    try:
+        jobs = load_jobs(data_dir)
+    except JobsStateError as e:
+        raise _fail([f"jobs.json: {p}" for p in e.problems]) from None
+    with RunLog(data_dir, "jobs.backfill", prefs.tz, dry_run=dry_run) as log:
+        if dry_run:
+            try:
+                counts = backfill_dry_run(data_dir, prefs, now, gmail)
+            except GmailError as e:
+                log.error(e)
+                raise _fail([f"Gmail couldn't be read ({e.__class__.__name__}). Nothing was written."]) from None
+            for c in counts:
+                log.event("jobs_backfill", status="dry_run", months=c.months, emails=c.matching, excluded=c.excluded, sessions=c.sessions)
+                typer.echo(f"{c.months} month(s): {c.matching} email(s) to read in {c.sessions} Claude session(s); {c.excluded} excluded by sender or subject; "
+                           f"a job-word filter would leave {c.with_words} (information only).")  # fmt: skip
+            if jobs.backfilled_at is not None:
+                typer.echo("The backfill has already been done; a real run would be refused.")
+            typer.echo("Dry run: no email text was read and nothing was written.")
+            return
+        if jobs.backfilled_at is not None:
+            raise _fail(["The backfill has already been done. Nothing was read."])
+        if not interactive():
+            raise _fail(["The backfill asks before reading; run it in a terminal. Nothing was read."])
+        cache: dict = {}
+        try:
+            c = count_window(gmail, prefs, now, n, set(jobs.processed), cache)
+        except GmailError as e:
+            log.error(e)
+            raise _fail([f"Gmail couldn't be read ({e.__class__.__name__}). Nothing was written."]) from None
+        typer.echo(f"{n} month(s): {c.excluded} email(s) excluded by sender or subject (never read).")
+        if c.matching and not typer.confirm(f"Read {c.matching} emails in {c.sessions} Claude sessions?", default=False):
+            log.event("jobs_backfill", status="declined", months=n)
+            typer.echo("Nothing was read.")
+            return
+        classify = make_classifier(prefs, now, cwd=data_dir, log=log)
+
+        def progress(r) -> None:
+            typer.echo(f"  saved: {r.sessions} session(s), {r.emails} email(s); {r.left} left")
+
+        try:
+            with run_lock(data_dir):
+                result = asyncio.run(run_backfill(data_dir, prefs, now, gmail=gmail, sheets=sheets, classify=classify, months=n, log=log, cache=cache, progress=progress))
+        except RunLockedError as e:
+            log.error(e)
+            raise _fail([str(e), "Nothing was read."]) from None
+        except BackfillRefused as e:
+            raise _fail([f"{e}. Nothing was read."]) from None
+    counts = ", ".join(f"{label} {getattr(result.counts, name)}" for name, label in _COUNT_NAMES if getattr(result.counts, name))
+    typer.echo(f"{result.emails} email(s) read in {result.sessions} Claude session(s). " + (counts or "No rows changed."))
+    if result.done:
+        note = f" ({result.reason.value})" if result.reason else ""
+        typer.echo(f"Backfill done{note}. Reminders: none written now; the next daily run adds them for requests from the last {prefs.jobs.backfill.reminder_days} days.")
+        return
+    reason = result.reason.value if result.reason else "stopped"
+    raise _fail([f"Backfill stopped: {reason}. What was read is saved; {result.left} email(s) left. Run `assistant jobs backfill` again to continue."])

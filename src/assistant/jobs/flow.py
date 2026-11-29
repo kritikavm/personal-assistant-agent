@@ -37,7 +37,7 @@ from assistant.planner import PlannedReminder
 from assistant.schemas import Preferences
 
 BATCH = 20  # emails per session (Q5)
-MAX_SESSIONS = 5  # per daily run (Q5); the backfill has no cap
+MAX_SESSIONS = 5  # per daily run (Q5); the backfill has no overall cap, it runs in chunks of this size (step 4)
 
 
 class JobsSessionError(Exception):
@@ -80,6 +80,7 @@ class JobsOutcome:
     emails: int = 0  # read in full and sent to sessions
     sessions: int = 0
     more: bool = False
+    left: int = 0  # kept (not excluded) emails not handled this time: waiting, or not reached after a failure
     window_moved: bool = False
     events: list[tuple[str, str]] = field(default_factory=list)  # (what happened, row_id), for the brief
 
@@ -137,10 +138,11 @@ async def run_jobs(
     log: RunLog | None = None,
     after: datetime | None = None,
     origin: RowOrigin = RowOrigin.run,
+    header_cache: dict[str, MessageHeaders] | None = None,
 ) -> JobsOutcome:
     """One jobs step. `after` and `origin=backfill` are the backfill's window and rule (FR-60, step 4).
     Returns what the brief and the reminder planning need; logs counts only (S-30)."""
-    out = await _run(data_dir, prefs, now, gmail=gmail, sheets=sheets, classify=classify, after=after, origin=origin)
+    out = await _run(data_dir, prefs, now, gmail=gmail, sheets=sheets, classify=classify, after=after, origin=origin, cache=header_cache)
     if log:
         c = out.counts
         log.event(
@@ -152,11 +154,11 @@ async def run_jobs(
     return out
 
 
-async def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin) -> JobsOutcome:  # noqa: C901 - the steps in order
+async def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin, cache) -> JobsOutcome:  # noqa: C901 - the steps in order
     jp, tz = prefs.jobs, prefs.tz
     today = now.astimezone(tz).date()
     backfill = origin is RowOrigin.backfill
-    if not jp.enabled:
+    if not jp.enabled and not backfill:  # the backfill runs while jobs are off (step 4, choice A)
         return JobsOutcome("skipped", JobsReason.disabled)
     try:
         jobs = load_jobs(data_dir)
@@ -182,13 +184,17 @@ async def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin) 
     start = after if after is not None else window_start(jobs.last_read, now)
     try:
         refs = list({r.message_id: r for r in gmail.search(build_query(jp, start)) if r.message_id not in jobs.processed}.values())
-        heads: list[MessageHeaders] = [gmail.headers(r.message_id) for r in refs]
+        cache = {} if cache is None else cache  # the backfill's chunks share it: headers are fetched once
+        for r in refs:
+            if r.message_id not in cache:
+                cache[r.message_id] = gmail.headers(r.message_id)
+        heads: list[MessageHeaders] = [cache[r.message_id] for r in refs]
     except GmailError:
         return JobsOutcome("partial", JobsReason.gmail_error, rows=rows, jobs=jobs)
     out.fetched = len(refs)
     excluded = [h for h in heads if header_check(h, jp) is not None]
     keep = sorted((h for h in heads if header_check(h, jp) is None), key=lambda h: (h.date, h.message_id))
-    take = keep if backfill else keep[: BATCH * MAX_SESSIONS]
+    take = keep[: BATCH * MAX_SESSIONS]  # the backfill too: one chunk, written before the next (step 4)
     out.excluded, out.more = len(excluded), len(take) < len(keep)
     try:
         texts = [(h, clean_text(gmail.text(h.message_id), jp.max_chars)) for h in take]
@@ -215,6 +221,7 @@ async def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin) 
                 tracker.apply(email, sender_rules(checked, email, jp))
             handled.add(email.gmail_id)
     out.counts, out.events = tracker.counts, tracker.events
+    out.left = len(keep) - len(handled & {h.message_id for h in keep})
 
     # 6. One sheet write, read back, then jobs.json
     cells, appends = tracker.changes()
@@ -234,7 +241,7 @@ async def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin) 
     jobs.prune(today)
     if out.reason is None or out.reason is JobsReason.sheet_rows_moved:
         if not out.more and handled >= {r.message_id for r in refs}:
-            jobs.last_read = now
+            jobs.last_read = max(jobs.last_read, now) if jobs.last_read else now  # never moves back
             out.window_moved = True
     if out.more and out.reason is None:
         out.reason = JobsReason.more_waiting

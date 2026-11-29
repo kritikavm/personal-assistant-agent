@@ -600,6 +600,15 @@ Order of writes: `tasks.json`, the **sheet**, `jobs.json`, Reminders, `state.jso
 - `--dry-run`: the search for the last N months (IDs only) plus the header check; prints the matching count, the excluded count and the Claude sessions needed, for N = 2 and N = 1 (Q11), and for information the count a job-word filter would leave (a second IDs-only search; Q4). No email text is fetched.
 - Real run: asks `Read N emails in M Claude sessions? [y/N]`, then runs steps 2–6 over the window in batches, with no per-run session cap. Rows in both tabs; My action To do with reminders only for action items dated in the last `backfill.reminder_days` days, blank for older ones; rows get `origin: backfill`, so their blanks are never flagged (Q11). Sets `last_read` to the backfill's start time.
 - Takes the run lock; resumable (`processed` skips what's done).
+- **Step 4 build choices (approved 2026-11-29, built on fakes, `jobs/backfill.py`):**
+  - **A.** The backfill runs while `jobs.enabled: false`, so the sheet can be filled and checked before the daily step is on. The daily step still skips when off.
+  - **B.** It writes the sheet and `jobs.json` only, never Reminders; the next daily run plans the job reminders from the sheet (To do only on requests from the last `reminder_days` days).
+  - **C.** N months = calendar months back, from local midnight (the day clamped to the month's length).
+  - **D.** No eval sessions: the same `jobs` session, prompt and checks as the daily run.
+  - **Chunks:** the run loops `run_jobs` in chunks of `MAX_SESSIONS` (5) sessions, each written to the sheet and `jobs.json` before the next; headers are fetched once (a cache shared by the chunks and the count before the question). A failed session stops it with the done chunks kept and prints how many emails are left; running again continues.
+  - **Finish:** `backfilled_at` in `jobs.json`; `last_read` set to the backfill's start time but never moved back; a second backfill is refused (the dry run still shows counts and says so).
+  - **Excluded count:** what the header check drops; an exactly listed domain is already dropped by the search itself, so it isn't counted.
+  - **CLI:** refuses without a terminal (it must ask); `--months 1|2`; prints counts only; log event `jobs_backfill` with counts (`months`, `chunks`, `left` added to the log allowlist). Before steps 5–7 there are no real Gmail or Sheets clients, so the command says they aren't connected.
 
 ### 14.6 Permission boundaries (additions to §7)
 

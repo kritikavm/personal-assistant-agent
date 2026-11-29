@@ -51,6 +51,7 @@ class JobsState(_Strict):
     spreadsheet_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{20,100}$")] | None = None
     tabs: dict[Tab, int] = {}  # Sheets sheetId of each tab
     last_read: AwareDatetime | None = None
+    backfilled_at: AwareDatetime | None = None  # set when `jobs backfill` finishes; a second one is refused (step 4)
     processed: dict[GmailId, date] = {}
     rows: dict[RowId, JobRow] = {}
 
