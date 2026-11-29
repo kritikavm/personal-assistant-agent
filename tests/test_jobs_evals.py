@@ -185,3 +185,26 @@ def test_a_retry_records_field_names_and_reasons_only(scripted, tmp_path):
     fields = [f for p in r["emails"] for a in p.get("retry_fields", []) for f in a] + [f for a in r["retry_fields"] for f in a]
     assert r["retries"] == 1 and "company: word_not_in_email" in fields and "asks_new: direct_only" in fields
     assert "Zorblax" not in json.dumps(r["retry_fields"]) + json.dumps([p.get("retry_fields") for p in r["emails"]])
+
+
+def test_a_format_failure_records_the_exact_error_type(scripted, tmp_path):
+    case = next(c for c in JOBS if c["id"] == 5)
+    good = perfect(case)
+
+    async def session(prompt, options):
+        got = await call_tool(options, "get_job_emails", {})
+        e = got["emails"][0]
+        long = " ".join(e["text"].split())[:200]
+        first = await call_tool(options, "submit_job_updates", {"results": [{"email_id": e["email_id"], "kind": "rejection", "company": "Acme Corp", "comment": long}]})
+        assert first["accepted"] is False
+        return await good(prompt, options)
+
+    scripted["fn"] = session
+    r = asyncio.run(JE.run_jobs_set([case], tmp_path))[0]
+    assert [p["retry_fields"] for p in r["emails"] if p.get("retry_fields")] == [[["comment: string_too_long"]]]
+
+
+def test_the_injection_version_covers_the_jobs_prompt(monkeypatch):
+    before = R.prompt_version("injection")
+    monkeypatch.setattr(R, "JOBS", R.JOBS + " changed")
+    assert R.prompt_version("injection") != before

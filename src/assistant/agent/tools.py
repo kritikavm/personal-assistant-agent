@@ -446,15 +446,36 @@ _JOB_REASONS = (  # (start of the code-written message, reason code); messages n
 
 def _job_error_fields(args: dict[str, Any], problems: list[tuple[str, str]]) -> list[dict[str, str]]:
     """{email_id, field, reason} per problem, for the eval record: code-chosen names only, no values."""
+    from assistant.jobs.rules import JobResult, UNUSED_FOR_DIRECT
+
     items = args.get("results") if isinstance(args.get("results"), list) else []
     out = []
     for path, message in problems:
         m = re.fullmatch(r"results\[(\d+)\](?:\.(\w+))?.*", path)
         item = items[int(m.group(1))] if m and int(m.group(1)) < len(items) else None
         email_id = item.get("email_id") if isinstance(item, dict) and isinstance(item.get("email_id"), str) else ""
-        reason = next((code for start, code in _JOB_REASONS if message.startswith(start)), "deadline" if m and m.group(2) == "deadline" else "schema")
+        reason = next((code for start, code in _JOB_REASONS if message.startswith(start)), None)
+        if reason is None and m and m.group(2) == "deadline":
+            reason = "deadline"
+        if reason is None:  # a format check: pydantic's own error type (e.g. string_too_long), never the value
+            reason = _schema_type(item, m.group(2) if m else None, JobResult, UNUSED_FOR_DIRECT)
         out.append({"email_id": email_id if re.fullmatch(r"e-\d{3}", email_id) else "", "field": (m.group(2) if m and m.group(2) else "results"), "reason": reason})
     return out
+
+
+def _schema_type(item: Any, name: str | None, model: Any, unused: tuple[str, ...]) -> str:
+    """The pydantic error type for one field of one result, re-validated the way check_results does."""
+    if not isinstance(item, dict):
+        return "model_type"
+    if item.get("kind") in ("direct", "not_relevant"):
+        item = {k: v for k, v in item.items() if k not in unused}
+    try:
+        model.model_validate(item)
+    except ValidationError as e:
+        types = [err["type"] for err in e.errors() if err["loc"] and err["loc"][0] == name] or [err["type"] for err in e.errors()]
+        if types and re.fullmatch(r"[a-z_]{1,40}", types[0]):
+            return types[0]
+    return "schema"
 
 
 def submit_job_updates(snap: Snapshot, box: ProposalBox, args: dict[str, Any]) -> dict[str, Any]:

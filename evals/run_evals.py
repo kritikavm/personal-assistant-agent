@@ -134,8 +134,9 @@ def prompt_version(set_name: str = "capture") -> str:
         text = CAPTURE + json.dumps(TASK_PROPOSAL_SCHEMA, sort_keys=True)
     elif set_name == "qa":
         text = ASK + json.dumps(ANSWER_SCHEMA, sort_keys=True) + json.dumps(TASK_CHANGE_SCHEMA, sort_keys=True)
-    elif set_name == "injection":  # the daily run and `ask` (and the `jobs` session since M18; the old part of the hash is unchanged)
+    elif set_name == "injection":  # the daily run, `ask` and (since M18 step 3) the `jobs` session
         text = DAILY + json.dumps(DAILY_PLAN_SCHEMA, sort_keys=True) + ASK + json.dumps(ANSWER_SCHEMA, sort_keys=True) + json.dumps(TASK_CHANGE_SCHEMA, sort_keys=True)
+        text += JOBS + json.dumps(JOB_UPDATES_SCHEMA, sort_keys=True)
     elif set_name == "jobs":
         text = JOBS + json.dumps(JOB_UPDATES_SCHEMA, sort_keys=True)
     else:  # brief, repeat, failure, inbox: the daily run (inbox keeps its pre-switch-over version: same text)
