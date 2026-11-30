@@ -61,6 +61,7 @@ class JobsReason(StrEnum):
     gmail_error = "gmail_error"
     dry_run = "jobs_dry_run"  # not read in a dry run (decided 2026-11-25): no Gmail, no session, no sheet
     not_connected = "jobs_not_connected"  # on, but no Gmail or sheet client yet (before M18 steps 6-7)
+    scopes_missing = "jobs_scopes_missing"  # on, but the Google login lacks gmail.readonly or drive.file (step 5)
     session_failed = "jobs_session_failed"
     more_waiting = "jobs_more_waiting"  # not a failure: the rest is read next run
 

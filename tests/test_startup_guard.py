@@ -10,7 +10,17 @@ from assistant import cli, config
 from assistant.cli import app
 from assistant.guard import (
     BILLING_VARS,
+    CALENDAR_ONLY,
+    DRIVE_FILE_SCOPE,
+    GMAIL_SCOPE,
+    JOBS_SCOPES,
     READONLY_SCOPE,
+    WITH_JOBS,
+    allowed_scopes,
+    check_google_scopes,
+    jobs_configured,
+    login_scopes,
+    startup_checks,
     BillingCredentialError,
     CalendarAccess,
     RunLockedError,
@@ -166,9 +176,21 @@ def test_no_calendar_write_method_is_referenced():
     assert found == {}
 
 
-def test_only_the_readonly_scope_appears_in_code():
+def test_only_the_three_allowed_scopes_appear_in_code():
+    """CLAUDE.md rule 1: calendar.events.readonly, gmail.readonly and drive.file, nothing else (M18 step 5)."""
     scopes = {s for p in python_files() for s in SCOPE_URL.findall(p.read_text())}
-    assert scopes <= {READONLY_SCOPE}
+    assert scopes == {READONLY_SCOPE, GMAIL_SCOPE, DRIVE_FILE_SCOPE}
+    assert WITH_JOBS == {READONLY_SCOPE, GMAIL_SCOPE, DRIVE_FILE_SCOPE} and CALENDAR_ONLY == {READONLY_SCOPE}
+
+
+WIDER = ("https://mail.google.com", "gmail.modify", "gmail.send", "gmail.compose", "gmail.insert", "gmail.labels", "gmail.metadata",
+         "gmail.settings", "auth/drive\"", "auth/drive'", "drive.readonly", "drive.appdata", "drive.metadata", "auth/spreadsheets",
+         "auth/documents", "auth/calendar\"", "auth/calendar'", "calendar.events\"", "calendar.readonly")  # fmt: skip
+
+
+def test_no_wider_google_scope_string_in_code():
+    found = {str(p.relative_to(ROOT)): w for p in python_files() for w in WIDER if w in p.read_text()}
+    assert found == {}
 
 
 def test_calendar_client_has_no_write_methods():
@@ -186,6 +208,68 @@ def test_guard_no_token_continues_with_calendar_unavailable(data_dir):
         assert start.calendar is CalendarAccess.not_connected and not start.calendar_available
         assert start.prefs.timezone == "America/Los_Angeles"
         assert start.sdk_env == {"PATH": "/usr/bin"}
+
+
+# --- M18 step 5: the jobs scopes (S-31) --------------------------------------------------------------
+
+
+JOBS_YAML = (ROOT / "evals/fixtures/mail_base/jobs.yaml").read_text()
+
+
+def with_jobs_block(data_dir, text=JOBS_YAML):
+    path = data_dir / config.PREFERENCES_FILE
+    path.write_text(path.read_text() + "\n" + text)
+
+
+def test_a_jobs_block_decides_the_allowed_scopes(data_dir):
+    plain = config.load_preferences(data_dir / config.PREFERENCES_FILE)
+    assert not jobs_configured(plain) and allowed_scopes(plain) == CALENDAR_ONLY and login_scopes(plain) == [READONLY_SCOPE]
+    assert not jobs_configured(None) and allowed_scopes(None) == CALENDAR_ONLY
+    with_jobs_block(data_dir)
+    prefs = config.load_preferences(data_dir / config.PREFERENCES_FILE)
+    assert jobs_configured(prefs) and allowed_scopes(prefs) == WITH_JOBS
+    assert login_scopes(prefs) == [READONLY_SCOPE, DRIVE_FILE_SCOPE, GMAIL_SCOPE] and login_scopes(prefs, calendar_only=True) == [READONLY_SCOPE]
+
+
+def test_a_jobs_block_that_is_off_still_counts(data_dir):
+    with_jobs_block(data_dir, "jobs:\n  enabled: false\n")
+    prefs = config.load_preferences(data_dir / config.PREFERENCES_FILE)
+    assert not prefs.jobs.enabled and jobs_configured(prefs)
+
+
+@pytest.mark.parametrize("extra", [GMAIL_SCOPE, DRIVE_FILE_SCOPE])
+def test_without_a_jobs_block_a_jobs_scope_refuses_to_start(data_dir, extra):
+    with pytest.raises(ScopeError, match=extra.rsplit("/", 1)[1]):
+        startup_checks(data_dir, env={}, tokens=token(READONLY_SCOPE, extra))
+
+
+@pytest.mark.parametrize("granted, jobs", [((READONLY_SCOPE,), False), ((READONLY_SCOPE, GMAIL_SCOPE), False), ((READONLY_SCOPE, DRIVE_FILE_SCOPE), False),
+                                           ((READONLY_SCOPE, GMAIL_SCOPE, DRIVE_FILE_SCOPE), True)])  # fmt: skip
+def test_with_a_jobs_block_any_subset_runs_but_jobs_need_both(data_dir, granted, jobs):
+    with_jobs_block(data_dir)
+    start = startup_checks(data_dir, env={}, tokens=token(*granted))
+    assert start.calendar_available and start.jobs_scopes is jobs and start.scopes == set(granted)
+
+
+@pytest.mark.parametrize("extra", [WRITE_SCOPE, "https://www.googleapis.com/auth/gmail.modify", "https://mail.google.com/",
+                                   "https://www.googleapis.com/auth/drive", "https://www.googleapis.com/auth/spreadsheets", "openid"])  # fmt: skip
+def test_with_a_jobs_block_anything_else_still_refuses(data_dir, extra):
+    with_jobs_block(data_dir)
+    with pytest.raises(ScopeError) as e:
+        startup_checks(data_dir, env={}, tokens=token(READONLY_SCOPE, GMAIL_SCOPE, DRIVE_FILE_SCOPE, extra))
+    assert e.value.extra == [extra]
+
+
+def test_jobs_scopes_without_the_calendar_scope_are_not_used(data_dir):
+    with_jobs_block(data_dir)
+    start = startup_checks(data_dir, env={}, tokens=token(GMAIL_SCOPE, DRIVE_FILE_SCOPE))
+    assert start.calendar is CalendarAccess.unverified and not start.jobs_scopes
+
+
+@pytest.mark.parametrize("source", [FakeTokenInfo(None), FakeTokenInfo({}), FakeTokenInfo(error=OSError("offline"))])
+def test_no_readable_grant_means_no_jobs_scopes(source):
+    access = check_google_scopes(source, WITH_JOBS)
+    assert access.scopes == frozenset() and access.jobs_missing == sorted(JOBS_SCOPES)
 
 
 def test_guard_connected_with_readonly_token(data_dir):

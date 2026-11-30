@@ -92,6 +92,7 @@ JOBS_GAPS = {
     JobsReason.state_invalid: "data/jobs.json is invalid (see backups/); nothing was read or written.",
     JobsReason.not_set_up: "the job tracker sheet isn't set up; run `assistant jobs setup`.",
     JobsReason.not_connected: "Gmail and the sheet aren't connected yet.",
+    JobsReason.scopes_missing: "the Google login doesn't include Gmail and Drive access; run `assistant auth google` and tick every box.",
     JobsReason.sheet_trashed: "the job tracker sheet is in the Drive trash; restore it, or run `assistant jobs setup --new`.",
     JobsReason.sheet_missing: "the job tracker sheet wasn't found; run `assistant jobs setup --new` if it was deleted.",
     JobsReason.sheet_no_access: "the job tracker sheet can't be opened (run `assistant auth google`).",
@@ -492,6 +493,7 @@ async def daily_run(
     clock: Callable[[], datetime] | None = None,
     notes: NotesClient,
     jobs: JobsClients | None = None,
+    jobs_scopes: bool = False,
 ) -> RunResult:
     """One daily run. Raises AgentFailure if the AI step fails; then nothing but log lines was written.
 
@@ -507,7 +509,7 @@ async def daily_run(
         return RunResult(skipped=True)
     return await inbox_run(
         data_dir, prefs, now, trigger=trigger, dry_run=dry_run, calendar=calendar, calendar_error=calendar_error,
-        reminders=reminders, notes=notes, notifier=notifier, log=log, session=session, clock=clock, jobs=jobs,
+        reminders=reminders, notes=notes, notifier=notifier, log=log, session=session, clock=clock, jobs=jobs, jobs_scopes=jobs_scopes,
     )  # fmt: skip
 
 
@@ -515,14 +517,18 @@ async def daily_run(
 # --- The jobs step (ARCHITECTURE §14.4) ---------------------------------------------------
 
 
-async def jobs_step(data_dir: Path, prefs: Preferences, now: datetime, *, dry_run: bool, clients: JobsClients | None, log: RunLog | None) -> JobsOutcome | None:
-    """None when jobs are off (FR-46: nothing changes). A dry run skips it: no Gmail, no session, no sheet."""
+async def jobs_step(data_dir: Path, prefs: Preferences, now: datetime, *, dry_run: bool, clients: JobsClients | None, log: RunLog | None,
+                    jobs_scopes: bool = False) -> JobsOutcome | None:  # fmt: skip
+    """None when jobs are off (FR-46: nothing changes). A dry run skips it: no Gmail, no session, no sheet.
+    `jobs_scopes`: the guard confirmed gmail.readonly and drive.file (step 5); without them nothing is read."""
     if not prefs.jobs.enabled:
         return None
     if dry_run:
         return JobsOutcome("skipped", JobsReason.dry_run)
     if clients is None:
         return JobsOutcome("partial", JobsReason.not_connected)
+    if not jobs_scopes:
+        return JobsOutcome("partial", JobsReason.scopes_missing)
     classify = clients.classify
     if classify is None:
         from assistant.jobs.session import make_classifier
@@ -595,6 +601,7 @@ async def inbox_run(
     session: Session,
     clock: Callable[[], datetime],
     jobs: JobsClients | None = None,
+    jobs_scopes: bool = False,
 ) -> RunResult:
     """ARCHITECTURE §13.4, §14.4. Order of writes: tasks (import and completions), the job sheet and jobs.json,
     Reminders, state.json, brief, notification."""
@@ -637,7 +644,7 @@ async def inbox_run(
         )
 
     snap.tasks = [*snap.tasks, *new_tasks]  # the brief lists and the plan include what was just imported
-    jobs_out = await jobs_step(data_dir, prefs, now, dry_run=dry_run, clients=jobs, log=log)
+    jobs_out = await jobs_step(data_dir, prefs, now, dry_run=dry_run, clients=jobs, log=log, jobs_scopes=jobs_scopes)
     events = snap.calendar.events if snap.calendar.available else []
     calendar_ok, tasks_ok = snap.calendar.available, snap.tasks_error is None
     job_lines = job_action_lines(jobs_out.rows, jobs_out.jobs, prefs, now) if jobs_out and jobs_out.rows is not None else []

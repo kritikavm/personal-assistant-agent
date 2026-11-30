@@ -26,9 +26,13 @@ from assistant.guard import (
     READONLY_SCOPE,
     ScopeError,
     TokenInfoSource,
+    allowed_scopes,
     check_billing,
-    check_calendar_scope,
+    check_google_scopes,
+    jobs_configured,
+    login_scopes,
     scopes_from_tokeninfo,
+    short_scope,
     run_lock,
     startup_checks,
     startup_guard,
@@ -61,7 +65,7 @@ state_app = typer.Typer(help="Repair state.json (no AI).", no_args_is_help=True)
 app.add_typer(state_app, name="state")
 run_app = typer.Typer(help="The daily run: morning brief and reminders.", no_args_is_help=True)
 app.add_typer(run_app, name="run")
-auth_app = typer.Typer(help="Connect accounts (Google Calendar, read-only).", no_args_is_help=True)
+auth_app = typer.Typer(help="Connect accounts (Google, read-only).", no_args_is_help=True)
 app.add_typer(auth_app, name="auth")
 schedule_app = typer.Typer(help="The launchd jobs: the morning brief at morning_brief.time, urgent checks at reminders.urgent_checks.", no_args_is_help=True)
 app.add_typer(schedule_app, name="schedule")
@@ -141,14 +145,17 @@ def doctor() -> None:
             typer.echo(f"WARN  preferences: {', '.join(prefs.retired_keys())} no longer used (the daily plan replaced them); delete these lines")
 
     try:
-        calendar = check_calendar_scope(google_tokens())
+        access = check_google_scopes(google_tokens(), allowed_scopes(prefs))
     except ScopeError as e:
         errors += 1
         typer.echo(f"FAIL  Google Calendar: {e}")
     else:
+        calendar = access.calendar
         if calendar is CalendarAccess.connected:
-            typer.echo(f"OK    Google Calendar: connected; granted scope: {READONLY_SCOPE} (nothing else)")
+            typer.echo(f"OK    Google Calendar: connected; granted scope(s): {_scope_names(access.scopes)} (nothing else)")
             typer.echo(_login_expiry_line(prefs.tz if prefs else None))
+            if jobs_configured(prefs):
+                typer.echo(_jobs_scopes_line(access.jobs_missing))
         elif calendar is CalendarAccess.not_connected:
             typer.echo("WARN  Google Calendar: not connected (runs continue with tasks only); run `assistant auth google`")
         elif calendar is CalendarAccess.expired:
@@ -166,6 +173,19 @@ def doctor() -> None:
         typer.echo(_jobs_line(prefs))
 
     raise typer.Exit(code=1 if errors else 0)
+
+
+def _scope_names(scopes) -> str:
+    """Granted scopes by short name, calendar first."""
+    return ", ".join(short_scope(x) for x in sorted(scopes, key=lambda x: (x != READONLY_SCOPE, x)))
+
+
+def _jobs_scopes_line(missing: list[str]) -> str:
+    """M18 step 5 (S-31): with a `jobs:` block, Gmail and Drive must both be granted for the jobs step."""
+    if not missing:
+        return "OK    Google jobs access: gmail.readonly and drive.file granted (used only when jobs are on)"
+    return (f"WARN  Google jobs access: {', '.join(short_scope(x) for x in missing)} not granted, so the jobs step and backfill won't run; "
+            "run `assistant auth google` and tick every box")  # fmt: skip
 
 
 def _jobs_line(prefs) -> str:
@@ -807,14 +827,20 @@ def calendar_client(prefs: Preferences, today: date) -> CalendarClient:
 # --- auth google (ARCHITECTURE §11 step 2, S-2, S-10) -------------------------------------------------
 
 
-def google_login(client_file: Path):
+def google_login(client_file: Path, scopes: list[str]):
     """The browser login. Tests replace this."""
-    return google_auth.run_login(client_file)
+    return google_auth.run_login(client_file, scopes)
 
 
 @auth_app.command("google")
-def auth_google() -> None:
-    """Sign in to Google with read-only calendar access and keep the token in the Keychain."""
+def auth_google(
+    calendar_only: bool = typer.Option(False, "--calendar-only", help="Ask for read-only calendar access only, even with a jobs: block (the jobs step then won't run)."),
+) -> None:
+    """Sign in to Google (read-only) and keep the token in the Keychain.
+
+    Asks for calendar.events.readonly, plus gmail.readonly and drive.file when preferences have a `jobs:`
+    block (M18 step 5). Saves the token only if Google granted the calendar scope and nothing outside the request.
+    """
     data_dir = config.default_data_dir()
     client_file = data_dir / google_auth.CLIENT_FILE
     if not client_file.is_file():
@@ -825,31 +851,43 @@ def auth_google() -> None:
     try:
         prefs = config.load_preferences(data_dir / config.PREFERENCES_FILE)
     except config.PreferencesError:
-        pass  # the login doesn't need preferences; the log just uses UTC
+        pass  # the login doesn't need preferences; it then asks for the calendar only and the log uses UTC
+    if prefs is None and not calendar_only:
+        typer.echo("WARN  preferences couldn't be read, so this login asks for calendar access only.")
     tz = prefs.tz if prefs else ZoneInfo("UTC")
+    wanted = login_scopes(prefs, calendar_only)
     with RunLog(data_dir, "auth.google", tz) as log:
         try:
-            creds = google_login(client_file)
+            creds = google_login(client_file, wanted)
             scopes = scopes_from_tokeninfo(google_auth.fetch_tokeninfo(creds.token))
         except Exception as e:  # noqa: BLE001 - the browser flow or Google failed; nothing is stored
             log.error(e)
             raise _fail([f"Google sign-in failed ({e.__class__.__name__}). Nothing was saved."]) from None
-        if scopes != {READONLY_SCOPE}:
+        if not scopes or not scopes <= set(wanted) or READONLY_SCOPE not in scopes:
             log.event("google_scope_refused", count=len(scopes or ()))
             granted = ", ".join(sorted(scopes or ())) or "(none readable)"
             raise _fail(
                 [
-                    f"Google granted {granted}, not exactly {READONLY_SCOPE}. The token was NOT saved.",
-                    "Remove the app at myaccount.google.com → Security → Third-party apps with account access, fix the OAuth client's scopes, and sign in again.",
+                    f"Google granted {granted}; this login needs {short_scope(READONLY_SCOPE)} and nothing beyond {_scope_names(wanted)}. The token was NOT saved.",
+                    "If calendar access was unticked, sign in again and tick it. If an extra scope was granted, remove the app at myaccount.google.com → "
+                    "Security → Third-party apps with account access, fix the OAuth client's scopes, and sign in again.",
                 ]
             )
         if not creds.refresh_token:
             log.event("google_no_refresh_token")
             raise _fail(["Google returned no refresh token, so the daily run couldn't stay signed in. Remove the app's access in your Google Account and sign in again."])
         signed_in = datetime.now(UTC)
-        google_auth.save_token_info({**json.loads(creds.to_json()), google_auth.SIGNED_IN_AT: signed_in.isoformat()})
-        log.event("google_connected")
-    typer.echo(f"Connected. Granted scope: {READONLY_SCOPE} (nothing else).")
+        # `scopes` = what Google granted, so a refresh asks for exactly these (an unticked box isn't re-asked for)
+        info = {**json.loads(creds.to_json()), "scopes": sorted(scopes), google_auth.SIGNED_IN_AT: signed_in.isoformat()}
+        google_auth.save_token_info(info)
+        log.event("google_connected", count=len(scopes))
+    typer.echo(f"Connected. Granted scope(s): {_scope_names(scopes)} (nothing else).")
+    missing = sorted(set(wanted) - scopes)
+    if missing:
+        typer.echo(f"WARN  {', '.join(short_scope(x) for x in missing)} not granted: the calendar works, the jobs step won't. "
+                   "Run `assistant auth google` again and tick every box.")  # fmt: skip
+    elif calendar_only and jobs_configured(prefs):
+        typer.echo("Note  calendar access only (--calendar-only): the jobs step and backfill won't run until you sign in without it.")
     typer.echo(f'Token saved in the macOS Keychain (service "{google_auth.KEYCHAIN_SERVICE}").')
     expires = signed_in + timedelta(days=google_auth.LOGIN_DAYS)
     typer.echo(f"The app is in Testing, so this login ends {expires.astimezone(tz):%a %d %b %H:%M}; `assistant doctor` warns 2 days before.")
@@ -909,6 +947,7 @@ def _daily(trigger: str, dry_run: bool) -> None:
                         notifier=notifier(),
                         log=log,
                         notes=notes_client(),
+                        jobs_scopes=start.jobs_scopes,
                     )
                 )
         except tuple(_GUARD_FAILURES) as e:
@@ -1148,13 +1187,16 @@ def jobs_backfill(
 
     data_dir = config.default_data_dir()
     try:
-        start = startup_checks(data_dir)
+        start = startup_checks(data_dir, tokens=google_tokens())
     except (BillingCredentialError, ScopeError) as e:
         raise _fail([str(e)]) from None
     except config.PreferencesError as e:
         raise _fail([f"preferences: {p}" for p in e.problems]) from None
     prefs = start.prefs
     n = months or prefs.jobs.backfill.months
+    if not start.jobs_scopes:
+        raise _fail(["The Google login doesn't include Gmail and Drive access (gmail.readonly, drive.file); run `assistant auth google` "
+                     "and tick every box. Nothing was read."])  # fmt: skip
     clients = jobs_clients(prefs, data_dir)
     if clients is None:
         raise _fail(["Gmail and the job sheet aren't connected yet (M18 steps 5-7). Nothing was read."])

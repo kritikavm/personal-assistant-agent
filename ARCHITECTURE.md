@@ -387,7 +387,7 @@ The component diagram is in §1 and the daily-run sequence diagram is in §6.1.
 ## 11. One-time setup
 
 1. **Google Cloud project:** enable the Calendar API, create an OAuth client (desktop app), add only the `calendar.events.readonly` scope, and leave the consent screen publishing status at **Testing**, with me added as the only test user (D4, changed 2026-10-18). Publishing to *In production* now needs a homepage and privacy policy URL, which this personal project doesn't have. In *Testing*, Google ends the refresh token 7 days after sign-in, so I re-run `assistant auth google` about once a week. `doctor` shows when the login ends and warns in its last 2 days. Save the downloaded client file as `data/secrets/google_oauth_client.json` with permission `600` (S-10).
-2. `assistant auth google`: runs the browser login and stores the token in the Keychain. The scope check runs right away.
+2. `assistant auth google`: runs the browser login and stores the token in the Keychain. The scope check runs right away. With a `jobs:` block it also asks for `gmail.readonly` and `drive.file` (§14.11).
 3. **Claude:** log in to Claude Code with my subscription. No API key is set anywhere (S-7).
 4. **Reminders:** create the "Agent Reminders" list by hand, in **On My Mac** or **iCloud** (S-14; this Mac uses iCloud by choice so alerts reach the iPhone). Only one list may have that name. Grant Automation access (Terminal controls Reminders) on the first run.
 5. **Notification previews:** System Settings → Notifications → Show previews → **When Unlocked**, so reminder alerts don't show titles on the lock screen (S-15).
@@ -616,7 +616,7 @@ Order of writes: `tasks.json`, the **sheet**, `jobs.json`, Reminders, `state.jso
 |---|---|---|
 | **Read-only Gmail** | Only `users.messages.list` and `.get`, in `integrations/gmail.py`; codebase test for every other method and for Gmail use outside the module | S-25 |
 | **Own sheet only** | `drive.file`; spreadsheet ID only from `jobs.json`; `valueInputOption="RAW"` literal (codebase test); Drive only `files.get(fields="trashed")` | S-26 |
-| **Scope check** | tokeninfo scopes must equal the expected set exactly | S-31 |
+| **Scope check** | tokeninfo scopes must be within the allowed set (the three with a `jobs:` block, else the calendar only); the jobs step and backfill need both jobs scopes | S-31 |
 | **Email text to Claude** | Only via `get_job_emails` in the `jobs` flow; never in `run`, `add` or `ask` | S-29, S-30 |
 | **No fetching** | No `requests`, `urllib`, `httpx` or `http.client` import in `jobs/` or the Gmail/Sheets clients (codebase test) | S-28 |
 
@@ -624,7 +624,7 @@ Order of writes: `tasks.json`, the **sheet**, `jobs.json`, Reminders, `state.jso
 
 | Failure | Detected by | Behaviour |
 |---|---|---|
-| Gmail or Drive scope not granted | scope check | Calendar works; jobs skipped; `doctor` says to re-run `auth google` |
+| Gmail or Drive scope not granted | scope check | Calendar works; jobs skipped (`jobs_scopes_missing`, `partial` when jobs are on); backfill refused; `doctor` says to re-run `auth google` |
 | Sheet deleted, trashed or unreachable | `sheets.status()` | Jobs skipped, window not moved, `partial`; `doctor` explains; `jobs setup --new` after confirm |
 | My columns renamed or deleted, row ID column missing | sheet read | Jobs skipped, `partial`, `doctor` names the column; nothing written |
 | Gmail error mid-read | client | Nothing written for this run; window not moved |
@@ -662,3 +662,13 @@ Order of writes: `tasks.json`, the **sheet**, `jobs.json`, Reminders, `state.jso
 - **Unused fields on direct and not_relevant** (2026-11-25, after the retry reasons showed Claude adding a company to direct emails): company, job_title and job_id are dropped before the S-29 checks, not checked. The prompt says to leave them out, and to copy a rejection reason's words from the email (the reason check stays strict).
 - **Daily run:** `jobs_step` runs after the tasks write and before the plan: off → nothing (FR-46); dry run → skipped, the brief says "Not read in a dry run" (decided 2026-11-25); no clients yet → `partial` with a gap. `daily_run(jobs=JobsClients(gmail, sheets, classify?))`; the CLI passes none until steps 6–7. Job reminders join the plan's reminders; the reconciler's `held` always includes `job_held`. The brief's "Jobs" section and the plan's "Job actions" group are code-filled; nothing goes in the plan title or the notification.
 - **Evals:** `evals/jobs_evals.py` (`--set jobs`; injection 9–12, failure 9 and repeat 3 run from their own sets). Canary scored on Claude's fields only (company, title, job ID, comment); code-copied header text is reported, not scored, as in PRD §10.5.
+
+### 14.11 Step 5 build choices (2026-11-29, the three-scope login on fakes)
+
+- **Trigger** (PRD §13.9, changed 2026-11-29 by my decision): the jobs scopes are asked for and allowed whenever preferences have a `jobs:` block, on or off (`guard.jobs_configured`: `jobs` in the fields set in the file), so the weekly login can be renewed before step 7 turns jobs on. No block → exactly the calendar scope, as before.
+- **Guard:** `check_google_scopes(source, allowed)` refuses (ScopeError) on any scope outside the allowed set; any subset that includes the calendar scope is used. `StartupResult.jobs_scopes` is true only with both jobs scopes. A token without the calendar scope is not used (as before).
+- **Login:** `auth google` asks for `calendar.events.readonly`, `drive.file`, `gmail.readonly` (no `include_granted_scopes`); `--calendar-only` asks for the calendar only. It saves the token only if the grant includes the calendar scope and nothing outside the request; an unticked jobs box saves the calendar login with a warning (oauthlib's "Scope has changed" error is relaxed so our check decides). The saved `scopes` are the granted ones, and `load_credentials` uses them, so a refresh never asks for fewer scopes than granted. Unreadable preferences → calendar only, with a warning.
+- **Daily run and backfill:** jobs on but a jobs scope missing → the jobs step is `partial` with `jobs_scopes_missing` and a brief gap, and nothing is read (checked after the not-connected check). `daily_run(jobs_scopes=False)` by default (fail closed); the CLI passes the guard's result. `jobs backfill` (and its dry run) is refused before any Gmail call. Jobs off → no change.
+- **`doctor`:** the granted scopes by short name; with a `jobs:` block, an OK or WARN "Google jobs access" line.
+- **Kept:** the Keychain item name `personal-assistant-agent.google-calendar` (SECURITY §8), the 7-day login (D4).
+- **Codebase tests:** the scope URLs in `src/` and `evals/` are exactly the three; no wider scope string (`mail.google.com`, `gmail.modify`/`send`/`compose`/`metadata`/…, full `drive`, `spreadsheets`, full `calendar`).

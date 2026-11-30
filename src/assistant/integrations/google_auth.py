@@ -2,13 +2,15 @@
 
 The token (an "authorized user" JSON with the refresh token) lives in the macOS
 Keychain, never in a file. The OAuth client file stays in `data/secrets/`.
-Only the `calendar.events.readonly` scope is ever requested, and the guard
-checks the scopes Google actually granted (tokeninfo) before each run.
+Only `calendar.events.readonly` is requested, plus `gmail.readonly` and `drive.file` when
+preferences have a `jobs:` block (M18 step 5); the guard checks the scopes Google actually
+granted (tokeninfo) before each run. The Keychain item keeps its old name (SECURITY §8).
 
 Nothing here touches the calendar itself; see `google_calendar.py`.
 """
 
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -19,7 +21,7 @@ from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 
-from assistant.guard import READONLY_SCOPE, GoogleLoginExpired
+from assistant.guard import GoogleLoginExpired, short_scope
 
 KEYCHAIN_SERVICE = "personal-assistant-agent.google-calendar"  # SECURITY §8 kill switch: delete this item
 KEYCHAIN_ACCOUNT = "oauth-token"
@@ -68,7 +70,9 @@ def load_credentials() -> Credentials | None:
     info = load_token_info()
     if info is None:
         return None
-    creds = Credentials.from_authorized_user_info(info, scopes=[READONLY_SCOPE])
+    # The stored `scopes` are the ones Google granted (`auth google` saves them so). Naming only the
+    # calendar scope here would make a refresh ask for less, and Google would drop Gmail and Drive.
+    creds = Credentials.from_authorized_user_info(info)
     if not creds.valid:
         try:
             creds.refresh(Request())  # google-auth applies its own request timeout
@@ -101,22 +105,25 @@ class KeychainTokenInfo:
 # --- Login (`assistant auth google`) ---------------------------------------------------------------------
 
 
-def run_login(client_file: Path) -> Credentials:
-    """Browser login for a desktop OAuth client, asking for the read-only scope only.
+def run_login(client_file: Path, scopes: list[str]) -> Credentials:
+    """Browser login for a desktop OAuth client, asking for `scopes` (`guard.login_scopes`) and nothing else.
 
     `prompt=consent` and offline access make Google return a refresh token every time.
     The caller checks the granted scopes before anything is stored.
     """
     from google_auth_oauthlib.flow import InstalledAppFlow
 
-    flow = InstalledAppFlow.from_client_secrets_file(str(client_file), scopes=[READONLY_SCOPE])
+    # Google's consent screen lets the user untick a scope; oauthlib would then raise "Scope has changed".
+    # Accept it here: the caller checks exactly what was granted and saves only an allowed subset.
+    os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = "1"
+    flow = InstalledAppFlow.from_client_secrets_file(str(client_file), scopes=scopes)
     return flow.run_local_server(
         host="localhost",
         port=0,
         open_browser=True,
         access_type="offline",
         prompt="consent",
-        authorization_prompt_message="Opening your browser to sign in to Google (read-only calendar access)...",
+        authorization_prompt_message=f"Opening your browser to sign in to Google (read-only: {', '.join(short_scope(s) for s in scopes)})...",
         success_message="Signed in. You can close this tab and return to the terminal.",
     )
 

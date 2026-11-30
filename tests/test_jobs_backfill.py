@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 
 from assistant import cli, config
 from assistant.cli import app
+from assistant.guard import DRIVE_FILE_SCOPE, GMAIL_SCOPE, READONLY_SCOPE, WITH_JOBS
 from assistant.jobs import backfill as B
 from assistant.jobs.flow import BATCH, MAX_SESSIONS, JobsReason, run_jobs
 from assistant.jobs.store import JOBS_FILE, RowOrigin
@@ -170,6 +171,22 @@ def test_the_log_holds_counts_only(tmp_path):
 # --- CLI ------------------------------------------------------------------------------------------------
 
 
+class _NoToken:
+    def tokeninfo(self):
+        return None
+
+
+B_NO_TOKEN = _NoToken()
+
+
+class Tokens:
+    def __init__(self, scope):
+        self.scope = scope
+
+    def tokeninfo(self):
+        return {"scope": self.scope}
+
+
 @pytest.fixture
 def cli_world(tmp_path, monkeypatch):
     w = World(tmp_path, mailbox(12, excluded=2), now=NOW)
@@ -180,6 +197,7 @@ def cli_world(tmp_path, monkeypatch):
         monkeypatch.delenv(key)
     monkeypatch.setattr(config, "default_data_dir", lambda: w.data)
     monkeypatch.setattr(cli, "jobs_clients", lambda prefs, data: (w.gmail, w.sheets))
+    monkeypatch.setattr(cli, "google_tokens", lambda: Tokens(" ".join(sorted(WITH_JOBS))))
     monkeypatch.setattr(cli, "interactive", lambda: True)
     monkeypatch.setattr(cli, "backfill_now", lambda tz: NOW)
     w.claude = []
@@ -219,6 +237,25 @@ def test_cli_refuses_without_a_terminal(cli_world, monkeypatch):
     monkeypatch.setattr(cli, "interactive", lambda: False)
     out = CliRunner().invoke(app, ["jobs", "backfill"])
     assert out.exit_code != 0 and "run it in a terminal" in out.output and cli_world.gmail.calls == []
+
+
+@pytest.mark.parametrize("granted", [[READONLY_SCOPE], [READONLY_SCOPE, GMAIL_SCOPE], [READONLY_SCOPE, DRIVE_FILE_SCOPE], None])
+@pytest.mark.parametrize("args", [["--dry-run"], []])
+def test_cli_refuses_without_both_jobs_scopes(cli_world, monkeypatch, granted, args):
+    """M18 step 5 (S-31): no Gmail ID, header or text is read unless gmail.readonly and drive.file were both granted."""
+    if granted is None:
+        monkeypatch.setattr(cli, "google_tokens", lambda: B_NO_TOKEN)
+    else:
+        monkeypatch.setattr(cli, "google_tokens", lambda: Tokens(" ".join(granted)))
+    out = CliRunner().invoke(app, ["jobs", "backfill", *args], input="y\n")
+    assert out.exit_code != 0 and "doesn't include Gmail and Drive access" in out.output and "Nothing was read." in out.output
+    assert cli_world.gmail.calls == [] and cli_world.claude == []
+
+
+def test_cli_refuses_a_wider_grant(cli_world, monkeypatch):
+    monkeypatch.setattr(cli, "google_tokens", lambda: Tokens(" ".join([*sorted(WITH_JOBS), "https://www.googleapis.com/auth/gmail.modify"])))
+    out = CliRunner().invoke(app, ["jobs", "backfill", "--dry-run"])
+    assert out.exit_code != 0 and "refusing to start" in out.output and cli_world.gmail.calls == []
 
 
 def test_cli_before_gmail_is_connected(cli_world, monkeypatch):

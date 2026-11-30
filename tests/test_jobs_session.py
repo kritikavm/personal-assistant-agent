@@ -223,7 +223,7 @@ BRIEF = {"summary": "A normal day.", "focus": ["Submit the expense report"]}
 class Day:
     """notes_example in a scratch folder, with jobs on and a small invented mailbox near its `now`."""
 
-    def __init__(self, tmp_path: Path, *, sheets: FakeSheets | None = None, connected=True, enabled=True):
+    def __init__(self, tmp_path: Path, *, sheets: FakeSheets | None = None, connected=True, enabled=True, scopes=True):
         self.sc = load("notes_example")
         self.data = self.sc.write_data_dir(tmp_path / "data")
         now = self.sc.now
@@ -238,7 +238,7 @@ class Day:
         save_jobs(self.data, JobsState(spreadsheet_id="fake-sheet-0123456789abcdef", tabs={Tab.applications: 0, Tab.direct: 1}, last_read=now - timedelta(days=1)))
         self.jobs_claude = JobsClaude(by_subject({**BASE, "Next step: online assessment for Research Scientist": {
             "kind": "action_request", "company": "Umbrella", "job_title": "Research Scientist", "comment": "complete online assessment"}}))
-        self.connected = connected
+        self.connected, self.scopes = connected, scopes
         self.rem, self.note = FakeReminders(), FakeNotifier()
 
     def run(self, dry_run=False):
@@ -248,7 +248,7 @@ class Day:
         clients = D.JobsClients(self.gmail, self.sheets, classify) if self.connected else None
         cal = self.sc.calendar_client()
         return asyncio.run(D.daily_run(self.data, self.prefs, now, trigger="manual", dry_run=dry_run, calendar=cal, reminders=self.rem, notifier=self.note,
-                                       session=self.claude, clock=lambda: now, notes=self.sc.notes_client(), jobs=clients))  # fmt: skip
+                                       session=self.claude, clock=lambda: now, notes=self.sc.notes_client(), jobs=clients, jobs_scopes=self.scopes))  # fmt: skip
 
 
 def test_daily_run_with_jobs_fills_the_brief_plan_and_reminders(tmp_path):
@@ -298,6 +298,23 @@ def test_not_connected_is_partial_with_a_gap(tmp_path):
     r = day.run()
     assert r.status is RunStatus.partial and any(g.startswith("Jobs not updated: Gmail and the sheet aren't connected") for g in r.brief.data_gaps)
     assert "Not read this run (see data gaps)." in r.markdown
+
+
+def test_missing_gmail_or_drive_scope_reads_nothing_and_is_partial(tmp_path):
+    """M18 step 5 (S-31): jobs on, but the login lacks gmail.readonly or drive.file: no Gmail, no sheet, no session."""
+    day = Day(tmp_path, scopes=False)
+    r = day.run()
+    assert r.status is RunStatus.partial and r.jobs.reason.value == "jobs_scopes_missing"
+    assert day.gmail.calls == [] and day.jobs_claude.sessions == 0
+    assert any(g.startswith("Jobs not updated: the Google login doesn't include Gmail and Drive access") for g in r.brief.data_gaps)
+
+
+def test_the_jobs_scopes_default_is_closed(tmp_path):
+    """daily_run without `jobs_scopes` treats the jobs scopes as missing (fail closed)."""
+    import inspect
+
+    assert inspect.signature(D.daily_run).parameters["jobs_scopes"].default is False
+    assert inspect.signature(D.jobs_step).parameters["jobs_scopes"].default is False
 
 
 def test_a_trashed_sheet_is_partial_and_keeps_existing_job_reminders(tmp_path):

@@ -90,9 +90,35 @@ def sdk_env(env: Mapping[str, str]) -> dict[str, str]:
     return {k: v for k, v in env.items() if k not in BILLING_VARS}
 
 
-# --- Calendar scope check (S-1, S-2) -------------------------------------------------------
+# --- Google scope check (S-1, S-2, S-31) ---------------------------------------------------
 
 READONLY_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly"
+GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"  # M18: messages.list/get only
+DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"  # M18: only the files this app creates (the job sheet)
+JOBS_SCOPES = frozenset({GMAIL_SCOPE, DRIVE_FILE_SCOPE})
+CALENDAR_ONLY = frozenset({READONLY_SCOPE})
+WITH_JOBS = CALENDAR_ONLY | JOBS_SCOPES  # never anything beyond these three (CLAUDE.md rule 1)
+
+
+def jobs_configured(prefs: Preferences | None) -> bool:
+    """A `jobs:` block is in preferences.yaml (on or off). Then the login asks for, and the guard allows,
+    the two jobs scopes as well (M18 step 5, PRD §13 FR-46; decided 2026-11-29). Without it: calendar only."""
+    return prefs is not None and "jobs" in prefs.model_fields_set
+
+
+def allowed_scopes(prefs: Preferences | None) -> frozenset[str]:
+    return WITH_JOBS if jobs_configured(prefs) else CALENDAR_ONLY
+
+
+def login_scopes(prefs: Preferences | None, calendar_only: bool = False) -> list[str]:
+    """What `assistant auth google` asks Google for, in a fixed order (calendar first)."""
+    wanted = CALENDAR_ONLY if calendar_only else allowed_scopes(prefs)
+    return [READONLY_SCOPE] + sorted(wanted - CALENDAR_ONLY)
+
+
+def short_scope(scope: str) -> str:
+    """`calendar.events.readonly`, `gmail.readonly`, `drive.file` (scope names only, for output)."""
+    return scope.removeprefix("https://www.googleapis.com/auth/")
 
 
 class TokenInfoSource(Protocol):
@@ -120,13 +146,14 @@ class GoogleLoginExpired(Exception):
 
 
 class ScopeError(Exception):
-    """The token carries a scope beyond calendar.events.readonly. Scope names only."""
+    """The token carries a scope beyond the allowed ones. Scope names only."""
 
-    def __init__(self, extra: list[str]):
+    def __init__(self, extra: list[str], allowed: frozenset[str] = CALENDAR_ONLY):
         self.extra = extra
+        names = ", ".join(short_scope(s) for s in [READONLY_SCOPE, *sorted(allowed - CALENDAR_ONLY)])
         super().__init__(
-            f"refusing to start: the Google token has scope(s) beyond read-only calendar access: {', '.join(extra)}. "
-            "Revoke it and reconnect with calendar.events.readonly only."
+            f"refusing to start: the Google token has scope(s) beyond the allowed read-only access ({names}): {', '.join(extra)}. "
+            "Revoke it and reconnect with `assistant auth google`."
         )
 
 
@@ -138,28 +165,43 @@ def scopes_from_tokeninfo(info: dict[str, Any]) -> set[str] | None:
     return set(scope.split())
 
 
-def check_calendar_scope(source: TokenInfoSource) -> CalendarAccess:
-    """Refuse (ScopeError) on any scope other than calendar.events.readonly (decision §4.1).
+@dataclass(frozen=True)
+class GoogleAccess:
+    calendar: CalendarAccess
+    scopes: frozenset[str] = frozenset()  # what Google granted (empty unless the scopes were read)
 
-    No token → not connected. A refused refresh token → expired. A token whose scopes can't be read isn't used.
+    @property
+    def jobs_missing(self) -> list[str]:
+        """The jobs scopes not granted (all of them when the scopes couldn't be read)."""
+        return sorted(JOBS_SCOPES - self.scopes)
+
+
+def check_google_scopes(source: TokenInfoSource, allowed: frozenset[str] = CALENDAR_ONLY) -> GoogleAccess:
+    """Refuse (ScopeError) on any scope outside `allowed` (decision §4.1; with a `jobs:` block also
+    gmail.readonly and drive.file, S-31). No token → not connected. A refused refresh token → expired.
+    A token whose scopes can't be read, or without the calendar scope, isn't used.
     """
     try:
         info = source.tokeninfo()
     except GoogleLoginExpired:
-        return CalendarAccess.expired
+        return GoogleAccess(CalendarAccess.expired)
     except Exception:  # noqa: BLE001 - network or Keychain trouble: don't use the token this run
-        return CalendarAccess.unverified
+        return GoogleAccess(CalendarAccess.unverified)
     if info is None:
-        return CalendarAccess.not_connected
+        return GoogleAccess(CalendarAccess.not_connected)
     scopes = scopes_from_tokeninfo(info)
     if scopes is None:
-        return CalendarAccess.unverified
-    extra = sorted(scopes - {READONLY_SCOPE})
+        return GoogleAccess(CalendarAccess.unverified)
+    extra = sorted(scopes - allowed)
     if extra:
-        raise ScopeError(extra)
+        raise ScopeError(extra, allowed)
     if READONLY_SCOPE not in scopes:
-        return CalendarAccess.unverified
-    return CalendarAccess.connected
+        return GoogleAccess(CalendarAccess.unverified)
+    return GoogleAccess(CalendarAccess.connected, frozenset(scopes))
+
+
+def check_calendar_scope(source: TokenInfoSource, allowed: frozenset[str] = CALENDAR_ONLY) -> CalendarAccess:
+    return check_google_scopes(source, allowed).calendar
 
 
 # --- The guard -------------------------------------------------------------------------------
@@ -170,6 +212,12 @@ class StartupResult:
     prefs: Preferences
     calendar: CalendarAccess
     sdk_env: dict[str, str]
+    scopes: frozenset[str] = frozenset()
+
+    @property
+    def jobs_scopes(self) -> bool:
+        """gmail.readonly and drive.file were both granted (and checked against the allowed set)."""
+        return self.calendar is CalendarAccess.connected and JOBS_SCOPES <= self.scopes
 
     @property
     def calendar_available(self) -> bool:
@@ -185,8 +233,8 @@ def startup_checks(
     env = os.environ if env is None else env
     check_billing(env)
     prefs = config.load_preferences(data_dir / config.PREFERENCES_FILE)
-    calendar = check_calendar_scope(tokens or NoGoogleToken())
-    return StartupResult(prefs, calendar, sdk_env(env))
+    access = check_google_scopes(tokens or NoGoogleToken(), allowed_scopes(prefs))
+    return StartupResult(prefs, access.calendar, sdk_env(env), access.scopes)
 
 
 @contextmanager

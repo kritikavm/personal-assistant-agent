@@ -1,6 +1,7 @@
 """M13 Layer A: the real Google Calendar client, Keychain token and `auth google`, with no network (S-1, S-2, FR-1–FR-3)."""
 
 import json
+import os
 import re
 import shutil
 from datetime import date, datetime, timedelta, timezone
@@ -15,7 +16,7 @@ from typer.testing import CliRunner
 
 from assistant import cli, config
 from assistant.agent.tools import calendar_window
-from assistant.guard import READONLY_SCOPE, CalendarAccess, GoogleLoginExpired, ScopeError, check_calendar_scope
+from assistant.guard import DRIVE_FILE_SCOPE, GMAIL_SCOPE, READONLY_SCOPE, WITH_JOBS, CalendarAccess, GoogleLoginExpired, ScopeError, check_calendar_scope
 from assistant.integrations import google_auth
 from assistant.integrations import google_calendar as G
 
@@ -151,7 +152,12 @@ def test_only_events_list_is_called_on_the_api():
     assert calls == {("events", "list")}
 
 
-def test_login_requests_only_the_readonly_scope(monkeypatch):
+THREE = [READONLY_SCOPE, DRIVE_FILE_SCOPE, GMAIL_SCOPE]  # login_scopes order: calendar first, then sorted
+
+
+@pytest.mark.parametrize("scopes", [[READONLY_SCOPE], THREE])
+def test_login_requests_exactly_the_given_scopes(monkeypatch, scopes):
+    monkeypatch.delenv("OAUTHLIB_RELAX_TOKEN_SCOPE", raising=False)
     seen = {}
 
     class Flow:
@@ -165,9 +171,11 @@ def test_login_requests_only_the_readonly_scope(monkeypatch):
             return "creds"
 
     monkeypatch.setattr("google_auth_oauthlib.flow.InstalledAppFlow", Flow)
-    assert REAL_RUN_LOGIN(Path("client.json")) == "creds"
-    assert seen["scopes"] == [READONLY_SCOPE]
+    assert REAL_RUN_LOGIN(Path("client.json"), scopes) == "creds"
+    assert seen["scopes"] == scopes
     assert seen["kw"]["access_type"] == "offline" and seen["kw"]["prompt"] == "consent" and seen["kw"]["host"] == "localhost"
+    assert "include_granted_scopes" not in seen["kw"]  # never adds scopes granted earlier
+    assert os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] == "1"  # an unticked box reaches our own check instead of an oauthlib error
 
 
 # --- Keychain token -------------------------------------------------------------------------------------------
@@ -192,6 +200,21 @@ def test_expired_access_token_is_refreshed_and_saved(keychain, monkeypatch):
     monkeypatch.setattr(google_auth.Credentials, "refresh", refresh)
     creds = google_auth.load_credentials()
     assert creds.token == "ya29.new" and google_auth.load_token_info()["token"] == "ya29.new"
+
+
+@pytest.mark.parametrize("scopes", [[READONLY_SCOPE], sorted(WITH_JOBS)])
+def test_refresh_asks_for_the_stored_scopes_not_fewer(keychain, monkeypatch, scopes):
+    """A refresh naming only the calendar scope would make Google return a calendar-only access token."""
+    google_auth.save_token_info({**TOKEN, "scopes": scopes, "expiry": "2020-01-01T00:00:00Z"})
+    seen = {}
+
+    def refresh_grant(request, token_uri, refresh_token, client_id, client_secret, scopes=None, **kw):
+        seen["scopes"] = scopes
+        return "ya29.new", "1//fake", datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=1), {"scope": " ".join(scopes or [])}, None
+
+    monkeypatch.setattr("google.oauth2.reauth.refresh_grant", refresh_grant)
+    google_auth.load_credentials()
+    assert seen["scopes"] == scopes and google_auth.load_token_info()["scopes"] == scopes
 
 
 def test_refresh_keeps_the_sign_in_time(keychain, monkeypatch):
@@ -267,21 +290,32 @@ def auth_dir(tmp_path, monkeypatch):
     return d
 
 
-def auth(monkeypatch, creds=None, scope=READONLY_SCOPE, login_error=None):
-    def login(path):
+JOBS_PREFS = (ROOT / "examples" / "preferences.yaml").read_text() + "\n" + (ROOT / "evals/fixtures/mail_base/jobs.yaml").read_text()
+
+
+def with_prefs(d: Path, jobs: bool) -> None:
+    text = JOBS_PREFS if jobs else (ROOT / "examples" / "preferences.yaml").read_text()
+    (d / "preferences.yaml").write_text(text)
+    (d / "preferences.yaml").chmod(0o600)
+
+
+def auth(monkeypatch, creds=None, scope=READONLY_SCOPE, login_error=None, args=(), asked=None):
+    def login(path, scopes):
+        if asked is not None:
+            asked.append(scopes)
         if login_error:
             raise login_error
         return creds or FakeCreds()
 
     monkeypatch.setattr(cli, "google_login", login)
     monkeypatch.setattr(google_auth, "fetch_tokeninfo", lambda token: {"scope": scope})
-    return CliRunner().invoke(cli.app, ["auth", "google"])
+    return CliRunner().invoke(cli.app, ["auth", "google", *args])
 
 
 def test_auth_saves_the_token_when_the_grant_is_exactly_read_only(auth_dir, monkeypatch, keychain):
     out = auth(monkeypatch)
     assert out.exit_code == 0, out.output
-    assert f"Granted scope: {READONLY_SCOPE} (nothing else)" in out.output and "personal-assistant-agent.google-calendar" in out.output
+    assert "Granted scope(s): calendar.events.readonly (nothing else)" in out.output and "personal-assistant-agent.google-calendar" in out.output
     saved = json.loads(keychain[(google_auth.KEYCHAIN_SERVICE, google_auth.KEYCHAIN_ACCOUNT)])
     assert saved["refresh_token"] == "1//fake"
     signed_in = datetime.fromisoformat(saved["signed_in_at"])
@@ -295,6 +329,84 @@ def test_auth_refuses_any_other_grant_and_saves_nothing(auth_dir, monkeypatch, k
     out = auth(monkeypatch, scope=scope)
     assert out.exit_code == 1 and "The token was NOT saved" in out.output and "Third-party apps" in out.output
     assert keychain == {}
+
+
+# --- M18 step 5: the three-scope login (S-31) --------------------------------------------------------------------
+
+
+def _saved(keychain):
+    return json.loads(keychain[(google_auth.KEYCHAIN_SERVICE, google_auth.KEYCHAIN_ACCOUNT)])
+
+
+def test_without_a_jobs_block_the_login_asks_for_the_calendar_only(auth_dir, monkeypatch, keychain):
+    with_prefs(auth_dir, jobs=False)
+    asked = []
+    out = auth(monkeypatch, asked=asked)
+    assert out.exit_code == 0, out.output
+    assert asked == [[READONLY_SCOPE]] and "WARN" not in out.output
+
+
+def test_unreadable_preferences_ask_for_the_calendar_only_and_say_so(auth_dir, monkeypatch, keychain):
+    asked = []
+    out = auth(monkeypatch, asked=asked)
+    assert asked == [[READONLY_SCOPE]] and "preferences couldn't be read, so this login asks for calendar access only" in out.output
+
+
+def test_with_a_jobs_block_the_login_asks_for_exactly_three_scopes(auth_dir, monkeypatch, keychain):
+    with_prefs(auth_dir, jobs=True)
+    asked = []
+    out = auth(monkeypatch, scope=" ".join(THREE), asked=asked)
+    assert out.exit_code == 0, out.output
+    assert asked == [THREE]
+    assert "Granted scope(s): calendar.events.readonly, drive.file, gmail.readonly (nothing else)" in out.output and "WARN" not in out.output
+    assert _saved(keychain)["scopes"] == sorted(THREE)  # what Google granted, so a refresh keeps all three
+    assert 'service "personal-assistant-agent.google-calendar"' in out.output  # the kill-switch item keeps its name
+
+
+def test_calendar_only_flag_asks_for_the_calendar_only(auth_dir, monkeypatch, keychain):
+    with_prefs(auth_dir, jobs=True)
+    asked = []
+    out = auth(monkeypatch, args=["--calendar-only"], asked=asked)
+    assert out.exit_code == 0, out.output
+    assert asked == [[READONLY_SCOPE]] and _saved(keychain)["scopes"] == [READONLY_SCOPE]
+    assert "calendar access only (--calendar-only): the jobs step and backfill won't run" in out.output
+
+
+@pytest.mark.parametrize("granted, missing", [([READONLY_SCOPE, GMAIL_SCOPE], "drive.file"), ([READONLY_SCOPE, DRIVE_FILE_SCOPE], "gmail.readonly"),
+                                              ([READONLY_SCOPE], "drive.file, gmail.readonly")])  # fmt: skip
+def test_an_unticked_jobs_scope_still_saves_the_calendar_login_with_a_warning(auth_dir, monkeypatch, keychain, granted, missing):
+    with_prefs(auth_dir, jobs=True)
+    out = auth(monkeypatch, scope=" ".join(granted))
+    assert out.exit_code == 0, out.output
+    assert f"WARN  {missing} not granted: the calendar works, the jobs step won't" in out.output
+    assert _saved(keychain)["scopes"] == sorted(granted)
+
+
+@pytest.mark.parametrize("granted", [
+    [GMAIL_SCOPE, DRIVE_FILE_SCOPE],  # calendar unticked
+    [*THREE, "https://www.googleapis.com/auth/gmail.modify"],
+    [*THREE, "https://mail.google.com/"],
+    [READONLY_SCOPE, GMAIL_SCOPE, "https://www.googleapis.com/auth/drive"],
+    [*THREE, "https://www.googleapis.com/auth/spreadsheets"],
+    [*THREE, "openid"],
+])  # fmt: skip
+def test_jobs_login_refuses_anything_else_and_saves_nothing(auth_dir, monkeypatch, keychain, granted):
+    with_prefs(auth_dir, jobs=True)
+    out = auth(monkeypatch, scope=" ".join(granted))
+    assert out.exit_code == 1 and "The token was NOT saved" in out.output and keychain == {}
+
+
+@pytest.mark.parametrize("extra", [GMAIL_SCOPE, DRIVE_FILE_SCOPE])
+def test_without_a_jobs_block_a_jobs_scope_is_refused(auth_dir, monkeypatch, keychain, extra):
+    with_prefs(auth_dir, jobs=False)
+    out = auth(monkeypatch, scope=f"{READONLY_SCOPE} {extra}")
+    assert out.exit_code == 1 and "The token was NOT saved" in out.output and keychain == {}
+
+
+def test_calendar_only_flag_refuses_a_jobs_scope(auth_dir, monkeypatch, keychain):
+    with_prefs(auth_dir, jobs=True)
+    out = auth(monkeypatch, scope=" ".join(THREE), args=["--calendar-only"])
+    assert out.exit_code == 1 and keychain == {}
 
 
 def test_auth_refuses_without_refresh_token(auth_dir, monkeypatch, keychain):
@@ -340,7 +452,37 @@ def test_doctor_shows_the_granted_scope(doctor_dir, monkeypatch):
     google_auth.save_token_info({**TOKEN, "expiry": (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")})
     monkeypatch.setattr(google_auth, "fetch_tokeninfo", lambda token: {"scope": READONLY_SCOPE})
     out = CliRunner().invoke(cli.app, ["doctor"])
-    assert f"OK    Google Calendar: connected; granted scope: {READONLY_SCOPE} (nothing else)" in out.output
+    assert "OK    Google Calendar: connected; granted scope(s): calendar.events.readonly (nothing else)" in out.output
+    assert "jobs access" not in out.output  # no jobs block: no jobs line
+
+
+def _token_with(scopes):
+    google_auth.save_token_info({**TOKEN, "scopes": scopes, "expiry": (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+
+
+def test_doctor_with_jobs_shows_all_three_scopes(doctor_dir, monkeypatch):
+    with_prefs(doctor_dir, jobs=True)
+    _token_with(THREE)
+    monkeypatch.setattr(google_auth, "fetch_tokeninfo", lambda token: {"scope": " ".join(THREE)})
+    out = CliRunner().invoke(cli.app, ["doctor"])
+    assert "OK    Google Calendar: connected; granted scope(s): calendar.events.readonly, drive.file, gmail.readonly (nothing else)" in out.output
+    assert "OK    Google jobs access: gmail.readonly and drive.file granted" in out.output
+
+
+def test_doctor_with_jobs_warns_on_a_calendar_only_login(doctor_dir, monkeypatch):
+    with_prefs(doctor_dir, jobs=True)
+    _token_with([READONLY_SCOPE])
+    monkeypatch.setattr(google_auth, "fetch_tokeninfo", lambda token: {"scope": READONLY_SCOPE})
+    out = CliRunner().invoke(cli.app, ["doctor"])
+    assert "OK    Google Calendar: connected" in out.output
+    assert "WARN  Google jobs access: drive.file, gmail.readonly not granted, so the jobs step and backfill won't run" in out.output
+
+
+def test_doctor_without_jobs_fails_on_a_gmail_grant(doctor_dir, monkeypatch):
+    _token_with(THREE)
+    monkeypatch.setattr(google_auth, "fetch_tokeninfo", lambda token: {"scope": " ".join(THREE)})
+    out = CliRunner().invoke(cli.app, ["doctor"])
+    assert out.exit_code == 1 and "FAIL  Google Calendar: refusing to start" in out.output and "gmail.readonly" in out.output
 
 
 def _connected(signed_in_ago):

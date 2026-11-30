@@ -469,7 +469,7 @@ I apply for many jobs. Confirmations, rejections, requests for more details and 
 
 ### 13.9 Login
 
-One Google sign-in (`assistant auth google`) asks for exactly three scopes: `calendar.events.readonly`, `gmail.readonly` and `drive.file`. The scope check (S-2, S-31) changes from "exactly the calendar scope" to "exactly these three, nothing else"; with `jobs.enabled: false` it still asks for the calendar scope only. The 7-day re-login (D4) still applies. If I untick Gmail or Drive on Google's consent screen, the calendar keeps working and the jobs tracker is skipped with a `doctor` warning.
+One Google sign-in (`assistant auth google`) asks for exactly three scopes: `calendar.events.readonly`, `gmail.readonly` and `drive.file`. The scope check (S-2, S-31) changes from "exactly the calendar scope" to "nothing beyond these three". The two jobs scopes are asked for whenever preferences have a `jobs:` block, on or off (changed 2026-11-29, so the login can be renewed before jobs are turned on); without a `jobs:` block, or with `assistant auth google --calendar-only`, it asks for and allows the calendar scope only. The 7-day re-login (D4) still applies. If I untick Gmail or Drive on Google's consent screen, the calendar keeps working and the jobs tracker is skipped with a `doctor` warning.
 
 ### 13.10 Preferences (M18)
 
@@ -499,7 +499,7 @@ jobs:
 - **S-28 No links, attachments, images or web.** Links removed before Claude sees text; no attachment or image fetch; no HTTP library in the jobs modules except the Google client (codebase test); no web tools (already off).
 - **S-29 Email injection.** Email text is untrusted (S-17). Claude only returns a kind and short fields per email; code checks each: the email ID is from this batch, each at most once, the kind is in the list, company, job title and job ID words appear in the email (the S-24 wording check), the comment is short and single-line, a deadline is a real date not before the email and within 90 days. Claude can't change My action, delete rows, set reminders or touch any other file.
 - **S-30 Privacy.** Cleaned email text goes to Claude in the daily run and backfill only. Logs hold counts and status codes only, no message IDs and no text. `data/jobs.json` holds Gmail message and thread IDs, row IDs, where each row came from, and the last read time, no email text. The sheet (in my Drive) and job reminder titles (in iCloud, S-14) hold company names, job titles, sender names and subjects.
-- **S-31 Scopes.** Exactly the three scopes above; any other granted scope (e.g. `gmail.modify`, `spreadsheets`, `drive`) blocks the run, like S-2.
+- **S-31 Scopes.** Nothing beyond the three scopes above (only the calendar scope without a `jobs:` block); any other granted scope (e.g. `gmail.modify`, `spreadsheets`, `drive`) blocks the run, like S-2. The jobs step and the backfill run only when `gmail.readonly` and `drive.file` are both granted.
 
 **Success criteria:**
 1. **Layer A, 100%:** search building (categories, window, exclusions), the header check (incl. subdomains), text cleaning (links, HTML, quotes, length), matching, status rules, My action rules, reminder plans, window and duplicates, backfill, formula injection, safety tests 15–20 (SECURITY §14).

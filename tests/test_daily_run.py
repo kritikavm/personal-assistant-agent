@@ -457,6 +457,38 @@ def test_cli_run_now_prints_the_brief(cli_world, monkeypatch):
     assert "Google Calendar isn't connected yet" in out.output  # no token before M13
 
 
+class _Tokens:
+    def __init__(self, *scopes):
+        self.scopes = scopes
+
+    def tokeninfo(self):
+        return {"scope": " ".join(self.scopes)}
+
+
+@pytest.mark.parametrize("jobs_block, granted, expected", [
+    (True, ("calendar.events.readonly", "gmail.readonly", "drive.file"), True),
+    (True, ("calendar.events.readonly",), False),
+    (False, ("calendar.events.readonly",), False),
+])  # fmt: skip
+def test_cli_run_passes_the_checked_jobs_scopes(cli_world, monkeypatch, jobs_block, granted, expected):
+    """M18 step 5: the daily run gets jobs_scopes from the guard's tokeninfo check, never assumed."""
+    if jobs_block:
+        prefs = cli_world.data / "preferences.yaml"
+        prefs.write_text(prefs.read_text() + "\n" + (Path(__file__).resolve().parents[1] / "evals/fixtures/mail_base/jobs.yaml").read_text())
+    monkeypatch.setattr(cli, "google_tokens", lambda: _Tokens(*(f"https://www.googleapis.com/auth/{g}" for g in granted)))
+    monkeypatch.setattr(cli, "calendar_client", lambda prefs, today: cli_world.sc.calendar_client())
+    seen = {}
+
+    async def capture(*a, **kw):
+        seen.update(kw)
+        return D.RunResult(skipped=True)
+
+    monkeypatch.setattr(cli, "daily_run", capture)
+    out = CliRunner().invoke(cli.app, ["run", "now"])
+    assert out.exit_code == 0, out.output
+    assert seen["jobs_scopes"] is expected and seen["calendar"] is not None
+
+
 def test_cli_dry_run_shows_the_changes_and_writes_nothing(cli_world, monkeypatch):
     _use(monkeypatch, Claude(PLAN))
     before = {k: v for k, v in cli_world.files().items() if k != ".run.lock"}
