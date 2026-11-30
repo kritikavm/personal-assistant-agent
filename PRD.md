@@ -465,6 +465,7 @@ I apply for many jobs. Confirmations, rejections, requests for more details and 
 ### 13.8 Brief, plan and failures
 
 - **FR-61 Brief and plan** (Q15): the brief gains a "Jobs" section (code-filled: new applications, rejections, closures, action items, direct emails, suspicious count). The plan notes gain a "Job actions" group after Schedule. Job items stay out of the plan title. The neutral notification is unchanged.
+  - **Not understood** (added 2026-11-30): an email whose result is still invalid after the one retry, or that Claude left out, is never dropped silently: code adds a Tab 2 row from its headers (sender, subject, date) with Comment "check: not understood" and My action To do, with no job reminders, and the brief lists it.
 - **FR-62 Failures.** Gmail unavailable, the sheet unavailable (deleted, trashed, no access) or the jobs session failing: no rows written and the window not moved; the run continues (tasks, calendar, Notes, brief) and ends `partial` with the reason in the brief and `doctor`. The agent never creates a replacement sheet on its own; `jobs setup --new` does, after I confirm.
 
 ### 13.9 Login

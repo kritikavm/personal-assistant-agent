@@ -394,6 +394,77 @@ def test_not_understood_emails_are_counted_and_not_offered_again(tmp_path):
     assert out.counts.not_understood == 1 and w.ids[0] in w.jobs().processed and out.window_moved
 
 
+# --- Review rows for not-understood emails (decided 2026-11-30) ------------------------------------------------
+
+SAM = 13  # "Sam Lee" <sam@recruitfirm.example>, "Opportunity: analytics lead", 2026-11-18
+
+
+def _review_rows(w):
+    return [r for r in w.direct() if r["Comment"] == "check: not understood"]
+
+
+def test_a_left_out_email_becomes_a_review_row_from_its_headers(tmp_path):
+    w = World(tmp_path, last_read=TWO_WEEKS)
+    out = w.run(w.script(BASE_RESULTS, omit={w.ids[SAM]}))
+    (row,) = _review_rows(w)
+    assert (row["Sender name"], row["Subject"], row["Date received"], row["My action"]) == ("Sam Lee", "Opportunity: analytics lead", "2026-11-18", "To do")
+    assert out.counts.not_understood == 1 and out.counts.reviews == 1 and ("review", row["Row ID"]) in out.events
+    meta = w.jobs().rows[row["Row ID"]]
+    assert meta.thread_id is None and meta.action_since is None  # not linked to the thread; no open ask
+    assert w.jobs().row_for_thread(w.messages[SAM]["thread_id"]) is None
+    assert all(row["Row ID"] not in p.source_id for p in out.reminders)  # no job reminders
+    assert all(u.row_id != row["Row ID"] for u in out.unknown)  # not an "unknown action"
+
+
+def test_a_result_still_invalid_after_the_retry_becomes_a_review_row(tmp_path):
+    w = World(tmp_path, last_read=TWO_WEEKS)
+    results = {**BASE_RESULTS, 0: {"kind": "application", "company": "Acme Corp", "job_title": "Astronaut Pilot"}}  # title not in the email
+    out = w.run(results)
+    (row,) = _review_rows(w)
+    assert row["Sender name"] == "Acme Careers" and row["Subject"] == "Thank you for applying to Acme Corp"
+    assert "Astronaut" not in str(w.direct()) + str(w.apps())  # Claude's rejected output is never used
+    assert out.counts.not_understood == 1
+
+
+def test_review_rows_are_to_do_in_the_backfill_even_when_old(tmp_path):
+    w = World(tmp_path)
+    out = w.run(w.script(BASE_RESULTS, omit={w.ids[1]}), origin=RowOrigin.backfill, after=TWO_WEEKS)  # 2026-11-09: older than 3 days
+    (row,) = _review_rows(w)
+    assert row["My action"] == "To do" and w.jobs().rows[row["Row ID"]].origin is RowOrigin.backfill
+    globex = next(r for r in w.apps() if r["Company"] == "Globex")
+    assert out.counts.reviews == 1 and globex  # the other old emails still follow the backfill rule
+
+
+def test_a_review_row_keeps_formula_looking_text_as_text(tmp_path):
+    msgs = load_mailbox("mail_base")
+    msgs[SAM] = {**msgs[SAM], "subject": "=HYPERLINK(1) offer"}
+    w = World(tmp_path, msgs, last_read=TWO_WEEKS)
+    w.run(w.script(BASE_RESULTS, omit={w.ids[SAM]}))
+    (row,) = _review_rows(w)
+    assert row["Subject"] == "'=HYPERLINK(1) offer" and w.sheets.value_inputs == ["RAW"]
+
+
+def test_review_rows_are_listed_in_the_brief(tmp_path):
+    from assistant.flows.daily_run import jobs_lines
+
+    w = World(tmp_path, last_read=TWO_WEEKS)
+    out = w.run(w.script(BASE_RESULTS, omit={w.ids[SAM]}))
+    lines = jobs_lines(out, w.prefs, w.now)
+    assert "Check: Sam Lee - Opportunity: analytics lead (not understood; added to Direct emails)" in lines
+    assert '1 email(s) not understood; each added to Direct emails as "check: not understood" for you to review.' in lines
+    assert not any(l.startswith("To do:") and "Sam Lee" in l for l in lines)
+
+
+def test_review_rows_are_counted_in_the_log_without_sender_or_subject(tmp_path):
+    w = World(tmp_path, last_read=TWO_WEEKS)
+    with RunLog(w.data, "run.manual", TZ) as log:
+        w.run(w.script(BASE_RESULTS, omit={w.ids[SAM]}), log=log)
+    text = "".join(p.read_text() for p in (w.data / "logs").glob("*.jsonl"))
+    (event,) = [json.loads(line) for line in text.splitlines() if json.loads(line).get("event") == "jobs"]
+    assert event["not_understood"] == 1 and event["rows_new"] == 9  # Sam's direct row became his review row
+    assert "Sam Lee" not in text and "analytics lead" not in text
+
+
 # --- Failures (FR-62) ------------------------------------------------------------------------------------
 
 

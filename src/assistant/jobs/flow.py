@@ -80,7 +80,9 @@ class JobsOutcome:
     missing_columns: list[str] = field(default_factory=list)
     fetched: int = 0  # search hits not processed before
     excluded: int = 0  # dropped by the header check (never fetched in full)
-    emails: int = 0  # read in full and sent to sessions
+    emails: int = 0  # read and saved: in a session that finished (fix 2026-11-30; was "fetched in full")
+    fetched_text: int = 0  # text fetched in full this time; minus `emails` = fetched but not saved (read again next time)
+    failure: str | None = None  # why the jobs session failed (FailureKind value), when it did
     sessions: int = 0
     more: bool = False
     left: int = 0  # kept (not excluded) emails not handled this time: waiting, or not reached after a failure
@@ -150,7 +152,8 @@ async def run_jobs(
         c = out.counts
         log.event(
             "jobs", status=out.reason.value if out.reason else out.status, fetched=out.fetched, excluded=out.excluded, emails=out.emails,
-            sessions=out.sessions, rows_new=c.applications + c.direct + c.checks, rows_updated=c.rejections + c.closures + c.actions + c.direct_updates,
+            unsaved=out.fetched_text - out.emails, **({"error_code": out.failure} if out.failure else {}),
+            sessions=out.sessions, rows_new=c.applications + c.direct + c.checks + c.reviews, rows_updated=c.rejections + c.closures + c.actions + c.direct_updates,
             not_understood=c.not_understood, final_ignored=c.final_ignored, suspicious=c.suspicious, unknown_actions=len(out.unknown),
             job_reminders=len(out.reminders), assigned=0 if out.rows is None else out.rows.assigned, more=out.more, window_moved=out.window_moved,
         )
@@ -203,7 +206,7 @@ async def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin, 
         texts = [(h, clean_text(gmail.text(h.message_id), jp.max_chars)) for h in take]
     except GmailError:
         return JobsOutcome("partial", JobsReason.gmail_error, rows=rows, jobs=jobs, fetched=out.fetched, excluded=out.excluded)
-    out.emails = len(texts)
+    out.fetched_text = len(texts)
 
     # 5–6. Sessions in batches, then the rules
     tracker = Tracker(rows, jobs, tz, origin=origin, today=today, reminder_days=jp.backfill.reminder_days if backfill else None)
@@ -212,14 +215,15 @@ async def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin, 
         batch = [Email(f"e-{i + 1:03d}", h.message_id, h.thread_id, h, text) for i, (h, text) in enumerate(texts[b : b + BATCH])]
         try:
             results = await classify(batch, rows_view(rows, jobs, batch))
-        except JobsSessionError:
-            out.status, out.reason = "partial", JobsReason.session_failed
+        except JobsSessionError as e:
+            out.status, out.reason, out.failure = "partial", JobsReason.session_failed, str(e) or None
             break
         out.sessions += 1
+        out.emails += len(batch)
         for email in batch:
             checked = results.get(email.email_id)
             if checked is None:
-                tracker.counts.not_understood += 1  # handled: not offered again (ARCHITECTURE §14.2)
+                tracker.review(email)  # handled, not offered again; a review row in Tab 2 (2026-11-30)
             else:
                 tracker.apply(email, sender_rules(checked, email, jp))
             handled.add(email.gmail_id)
@@ -232,9 +236,9 @@ async def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin, 
         try:
             sheets.write(sid, cells, appends)
         except SheetFull:
-            return JobsOutcome("partial", JobsReason.sheet_full, counts=tracker.counts, fetched=out.fetched, excluded=out.excluded, emails=out.emails, sessions=out.sessions)
+            return JobsOutcome("partial", JobsReason.sheet_full, counts=tracker.counts, fetched=out.fetched, excluded=out.excluded, emails=0, fetched_text=out.fetched_text, sessions=out.sessions)
         except SheetsError:
-            return JobsOutcome("partial", JobsReason.sheet_write_failed, counts=tracker.counts, fetched=out.fetched, excluded=out.excluded, emails=out.emails, sessions=out.sessions)
+            return JobsOutcome("partial", JobsReason.sheet_write_failed, counts=tracker.counts, fetched=out.fetched, excluded=out.excluded, emails=0, fetched_text=out.fetched_text, sessions=out.sessions)
         try:
             moved = not _readback_ok(sheets, sid, rows)
         except SheetsError:

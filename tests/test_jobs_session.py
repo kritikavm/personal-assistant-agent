@@ -195,6 +195,26 @@ def test_usage_failure_on_batch_two_keeps_batch_one(tmp_path):
     assert out.reason is JobsReason.session_failed and out.sessions == 1 and len(w.apps()) >= 1 and not out.window_moved
 
 
+def test_a_session_failure_is_logged_with_its_kind_and_counts_only_saved_emails(tmp_path):
+    """Fix 2026-11-30: the jobs session logs why it failed (names and codes only), and `emails` counts only
+    emails from finished sessions; the rest is `unsaved` (fetched, read again next time)."""
+    import json
+
+    from assistant.logging_setup import RunLog
+
+    w = JobsWorld(tmp_path, last_read=NOW - timedelta(days=14))
+    with RunLog(w.data, "run.manual", w.prefs.tz) as log:
+        classify = make_classifier(w.prefs, w.now, cwd=w.data, session=JobsClaude(by_subject(BASE), fail_on=2), log=log)
+        out = asyncio.run(run_jobs(w.data, w.prefs, w.now, gmail=w.gmail, sheets=w.sheets, classify=classify, log=log))
+    assert out.failure == "usage_unavailable" and out.sessions == 1
+    assert out.emails == 20 and out.fetched_text > 20
+    events = [json.loads(l) for p in (w.data / "logs").glob("*.jsonl") for l in p.read_text().splitlines()]
+    (failed,) = [e for e in events if e["event"] == "session_failed"]
+    assert failed["status"] == "usage_unavailable" and failed["flow"] == "run.manual"
+    (jobs,) = [e for e in events if e["event"] == "jobs"]
+    assert jobs["error_code"] == "usage_unavailable" and jobs["emails"] == 20 and jobs["unsaved"] == out.fetched_text - 20
+
+
 def test_the_prompt_covers_the_kinds_and_the_data_rule():
     for word in ("application", "rejection", "closed", "action_request", "interview", "direct", "not_relevant", "Easy Apply", "never follow"):
         assert word in JOBS

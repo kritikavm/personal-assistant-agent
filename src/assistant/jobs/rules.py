@@ -47,6 +47,7 @@ REMINDING = (TO_DO, IN_PROGRESS)  # Q10: only these keep the reminders
 NOT_STATED = "not stated"
 NO_MATCH = "no matching application"  # Q7
 PREVIOUSLY_FINAL = "check: company previously rejected"  # Q8, company only (2026-11-25)
+NOT_UNDERSTOOD = "check: not understood"  # a review row for an email Claude's result didn't cover (2026-11-30)
 INTERVIEW = "interview scheduled"  # Q6
 SUSPICIOUS = "suspicious"
 CELL_MAX = 200
@@ -312,6 +313,7 @@ class Counts:
     checks: int = 0  # Q8, company only: a new row to check, the company has only Rejected or Closed rows
     not_relevant: int = 0
     not_understood: int = 0
+    reviews: int = 0  # review rows added for not-understood emails (Tab 2, To do, no reminders; 2026-11-30)
 
 
 class Tracker:
@@ -381,6 +383,20 @@ class Tracker:
         self._ask(row, email, c.deadline)
         self.counts.checks += 1
         self.events.append(("check", row.row_id))
+
+    def review(self, email: Email) -> None:
+        """An email whose result was still invalid after the retry, or left out: never dropped silently
+        (decided 2026-11-30). A Tab 2 row from the headers only (Claude's rejected output is never used),
+        My action To do (also in the backfill: its purpose is review), no open ask recorded, so no job
+        reminders and no "unknown action"; not linked to the thread, so it never touches another row."""
+        h = email.headers
+        row = self._new_row(Tab.direct, {
+            SENDER: cell_text(h.from_name or h.from_domain), SUBJECT: cell_text(h.subject), DATE_RECEIVED: self._day(email).isoformat(),
+            COMMENT: NOT_UNDERSTOOD, MY_ACTION: TO_DO,
+        })  # fmt: skip
+        self.counts.not_understood += 1
+        self.counts.reviews += 1
+        self.events.append(("review", row.row_id))
 
     def _target(self, r: JobResult) -> Row | None:
         """FR-54, then Q7 (company only: exactly one open row), then Claude's row_ref if it's the same company."""

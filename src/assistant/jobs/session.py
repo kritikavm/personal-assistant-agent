@@ -15,7 +15,7 @@ from claude_agent_sdk import ClaudeAgentOptions
 
 from assistant.agent.permissions import PermissionGate
 from assistant.agent.prompts import jobs_prompt
-from assistant.agent.runner import AgentFailure, SessionResult, build_options, run_session
+from assistant.agent.runner import AgentFailure, SessionResult, build_options, failure_fields, run_session
 from assistant.agent.tools import UNAVAILABLE, JobsBatch, Observed, ProposalBox, Snapshot, allowlist, build_server
 from assistant.jobs.flow import Classifier, JobsSessionError
 from assistant.jobs.rules import Checked, Email
@@ -41,6 +41,8 @@ def make_classifier(prefs: Preferences, now: datetime, *, cwd: Path, log: RunLog
             result = await session(f"Read the {len(batch)} email(s) in this batch and submit one result for each.", options)
             accepted = box.result("submit_job_updates")
         except AgentFailure as e:
+            if log:  # fix 2026-11-30: say why (usage limit, step limit, no submission, ...), names and codes only
+                log.event("session_failed", status=e.kind.value, **failure_fields(e))
             if record is not None:
                 record.append({"failure": e.kind.value, "denied": list(gate.denied), "attempts": box.attempts, "error_fields": box.error_fields,
                                "ids": {m.email_id: m.gmail_id for m in batch}})  # fmt: skip

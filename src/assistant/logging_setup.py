@@ -58,7 +58,7 @@ _LIST_FIELDS = {"fields": _FIELD_PATH, "field_paths": _FIELD_PATH, "failed_check
 _INT_FIELDS = {"count", "duration_ms", "attempt", "step", "created", "updated", "deleted", "skipped", "kept", "forgotten", "missing", "unmarked", "duplicates", "dropped", "skipped_invalid", "lines", "new", "imported", "completed", "held", "fallback", "moved", "past",
                # M18 jobs step: counts only (S-30)
                "fetched", "excluded", "emails", "sessions", "rows_new", "rows_updated", "not_understood", "final_ignored", "suspicious", "unknown_actions", "job_reminders", "assigned",
-               "months", "chunks", "left"}  # M18 backfill (step 4)
+               "months", "chunks", "left", "unsaved"}  # M18 backfill (step 4); unsaved: fetched but not saved (2026-11-30)
 _BOOL_FIELDS = {"dry_run", "ok", "window_moved", "more"}
 _MAX_LIST = 50
 

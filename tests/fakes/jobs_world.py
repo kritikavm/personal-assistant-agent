@@ -32,7 +32,7 @@ class Script:
         self.batches.append(batch)
         self.views.append(view)
         if self.fail_on_batch is not None and len(self.batches) == self.fail_on_batch:
-            raise JobsSessionError("usage")
+            raise JobsSessionError("usage_unavailable")
         raw = {"results": [{"email_id": e.email_id, **self.results.get(e.gmail_id, {"kind": "not_relevant"})} for e in batch if e.gmail_id not in self.omit]}
         refs = {r["row_ref"] for r in view["applications"] + view["direct"]}
         valid, problems = check_results(raw, {e.email_id: e for e in batch}, refs, self.tz)

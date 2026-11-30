@@ -104,6 +104,8 @@ def test_a_failed_session_keeps_what_is_done_and_a_rerun_continues(tmp_path):
     first = apps_script(w, fail_on_batch=7)  # chunk 2, its second batch
     r = backfill(w, first)
     assert not r.done and r.reason is JobsReason.session_failed and r.sessions == 6 and r.left == 10
+    # fix 2026-11-30: only emails from finished sessions count as read; chunk 2 fetched 10 it couldn't save
+    assert r.emails == 120 and r.unsaved == 10 and r.failure == "usage_unavailable"
     assert len(w.apps()) == 120 and w.jobs().backfilled_at is None and w.jobs().last_read is None
     second = apps_script(w)
     r2 = backfill(w, second)
@@ -228,9 +230,39 @@ def test_cli_asks_first_and_no_reads_nothing(cli_world):
 def test_cli_yes_runs_the_backfill(cli_world):
     out = CliRunner().invoke(app, ["jobs", "backfill", "--months", "1"], input="y\n")
     assert out.exit_code == 0, out.output
-    assert "Read 7 emails in 1 Claude sessions?" in out.output and "7 email(s) read in 1 Claude session(s). applications 7" in out.output
+    assert "Read 7 emails in 1 Claude sessions?" in out.output and "7 email(s) read and saved in 1 Claude session(s). applications 7" in out.output
     assert "Backfill done" in out.output and "none written now" in out.output and len(cli_world.apps()) == 7
     assert CliRunner().invoke(app, ["jobs", "backfill"], input="y\n").exit_code != 0  # refused the second time
+
+
+def test_cli_stop_names_the_failure_counts_saved_and_unsaved_and_ends_partial(tmp_path, monkeypatch, cli_world):
+    """Fixes 2026-11-30: the stop says why, counts only saved emails as read, and the run ends partial."""
+    import json
+
+    def failing(prefs, now, **kw):
+        s = apps_script(cli_world, fail_on_batch=1)
+        cli_world.claude.append(s)
+        return s
+
+    monkeypatch.setattr("assistant.jobs.session.make_classifier", failing)
+    out = CliRunner().invoke(app, ["jobs", "backfill", "--months", "1"], input="y\n")
+    assert out.exit_code == 1
+    assert "Backfill stopped: jobs_session_failed (usage_unavailable)." in out.output
+    assert "7 email(s) were fetched but not saved; they're read again next time." in out.output and "7 email(s) left" in out.output
+    assert "0 email(s) read and saved in 0 Claude session(s)" in out.output
+    events = [json.loads(l) for p in (cli_world.data / "logs").glob("*.jsonl") for l in p.read_text().splitlines()]
+    bf = [e for e in events if e.get("event") == "jobs_backfill"][-1]
+    assert bf["status"] == "jobs_session_failed" and bf["error_code"] == "usage_unavailable" and bf["unsaved"] == 7 and bf["emails"] == 0
+    end = [e for e in events if e.get("event") == "run_end" and e.get("flow") == "jobs.backfill"][-1]
+    assert end["status"] == "partial"
+
+
+def test_cli_done_backfill_ends_ok(cli_world):
+    import json
+
+    CliRunner().invoke(app, ["jobs", "backfill", "--months", "1"], input="y\n")
+    events = [json.loads(l) for p in (cli_world.data / "logs").glob("*.jsonl") for l in p.read_text().splitlines()]
+    assert [e for e in events if e.get("event") == "run_end" and e.get("flow") == "jobs.backfill"][-1]["status"] == "ok"
 
 
 def test_cli_refuses_without_a_terminal(cli_world, monkeypatch):

@@ -1357,7 +1357,7 @@ def jobs_clients(prefs: Preferences, data_dir: Path):
 
 _COUNT_NAMES = (("applications", "applications"), ("rejections", "rejections"), ("closures", "closures"), ("actions", "action requests"),
                 ("interviews", "interviews"), ("checks", "rows to check"), ("direct", "direct emails"), ("direct_updates", "direct updates"),
-                ("suspicious", "suspicious"), ("duplicates", "duplicates"), ("final_ignored", "about a final row"), ("not_understood", "not understood"))  # fmt: skip
+                ("suspicious", "suspicious"), ("duplicates", "duplicates"), ("final_ignored", "about a final row"), ("not_understood", "not understood (added as rows to review)"))  # fmt: skip
 
 
 @jobs_app.command("backfill")
@@ -1436,11 +1436,14 @@ def jobs_backfill(
             raise _fail([str(e), "Nothing was read."]) from None
         except BackfillRefused as e:
             raise _fail([f"{e}. Nothing was read."]) from None
+        if not result.done:
+            log.status = "partial"  # fix 2026-11-30: a backfill that stops early isn't `ok`
     counts = ", ".join(f"{label} {getattr(result.counts, name)}" for name, label in _COUNT_NAMES if getattr(result.counts, name))
-    typer.echo(f"{result.emails} email(s) read in {result.sessions} Claude session(s). " + (counts or "No rows changed."))
+    typer.echo(f"{result.emails} email(s) read and saved in {result.sessions} Claude session(s). " + (counts or "No rows changed."))
     if result.done:
         note = f" ({result.reason.value})" if result.reason else ""
         typer.echo(f"Backfill done{note}. Reminders: none written now; the next daily run adds them for requests from the last {prefs.jobs.backfill.reminder_days} days.")
         return
-    reason = result.reason.value if result.reason else "stopped"
-    raise _fail([f"Backfill stopped: {reason}. What was read is saved; {result.left} email(s) left. Run `assistant jobs backfill` again to continue."])
+    reason = (result.reason.value if result.reason else "stopped") + (f" ({result.failure})" if result.failure else "")
+    unsaved = f" {result.unsaved} email(s) were fetched but not saved; they're read again next time." if result.unsaved else ""
+    raise _fail([f"Backfill stopped: {reason}. What was read is saved;{unsaved} {result.left} email(s) left. Run `assistant jobs backfill` again to continue."])

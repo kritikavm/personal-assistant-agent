@@ -32,7 +32,7 @@ from assistant.logging_setup import BRIEFS_DIR, RunLog
 from assistant.jobs.flow import Classifier, JobsOutcome, JobsReason, run_jobs
 from assistant.jobs.reminders import job_action_lines, job_held, title_for
 from assistant.integrations.gmail import GmailClient
-from assistant.integrations.sheets import COMMENT, COMPANY, JOB_TITLE, SENDER, SheetsClient
+from assistant.integrations.sheets import COMMENT, COMPANY, JOB_TITLE, SENDER, SUBJECT, SheetsClient
 from assistant.plan import build_day_plan, held
 from assistant.planner import ApplyResult, Diff, Plan, Skip, apply_diff, reconcile
 from assistant.schemas import CalendarEvent, CalendarResult, DailyPlanProposal, Preferences, Task
@@ -138,6 +138,8 @@ def jobs_lines(out: JobsOutcome, prefs: Preferences, now: datetime) -> list[str]
         elif what == "check":
             text = " - ".join(p for p in (row.get(COMPANY), row.get(JOB_TITLE)) if p)
             lines.append(f"Check: {text} (a request naming only the company, which was previously rejected or closed; added as a new row)")
+        elif what == "review":
+            lines.append(f"Check: {row.get(SENDER)} - {row.get(SUBJECT)} (not understood; added to Direct emails)")
     for line in job_action_lines(rows, out.jobs, prefs, now):
         lines.append(f"To do: {line}")
     c = out.counts
@@ -146,7 +148,7 @@ def jobs_lines(out: JobsOutcome, prefs: Preferences, now: datetime) -> list[str]
     for row in out.unknown:
         lines.append(f"Unknown action: {title_for(row)} (set My action to To do, In progress or Done)")
     if c.not_understood:
-        lines.append(f"{c.not_understood} email(s) not understood; check them in Gmail.")
+        lines.append(f"{c.not_understood} email(s) not understood; each added to Direct emails as \"check: not understood\" for you to review.")
     if c.final_ignored:
         lines.append(f"{c.final_ignored} email(s) about a Rejected or Closed row, not applied.")
     if out.more:

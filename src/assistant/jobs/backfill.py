@@ -83,11 +83,13 @@ class BackfillResult:
     months: int
     chunks: int = 0
     sessions: int = 0
-    emails: int = 0
+    emails: int = 0  # read and saved (in sessions that finished)
+    unsaved: int = 0  # fetched but not saved (a session failed); read again next time
     excluded: int = 0
     left: int = 0
     counts: Counts = field(default_factory=Counts)
     reason: JobsReason | None = None  # why it stopped early (None when done)
+    failure: str | None = None  # the session failure kind, when a session failed
     done: bool = False
 
 
@@ -121,6 +123,8 @@ async def run_backfill(
         result.chunks += 1
         result.sessions += out.sessions
         result.emails += out.emails
+        result.unsaved += out.fetched_text - out.emails
+        result.failure = out.failure or result.failure
         result.excluded += out.excluded
         result.left = out.left
         _add(result.counts, out.counts)
@@ -138,7 +142,8 @@ async def run_backfill(
     if log:
         c = result.counts
         log.event("jobs_backfill", status="done" if result.done else (result.reason.value if result.reason else "stopped"), months=months,
-                  chunks=result.chunks, sessions=result.sessions, emails=result.emails, excluded=result.excluded, left=result.left,
-                  rows_new=c.applications + c.direct + c.checks, rows_updated=c.rejections + c.closures + c.actions + c.direct_updates,
+                  chunks=result.chunks, sessions=result.sessions, emails=result.emails, unsaved=result.unsaved, excluded=result.excluded, left=result.left,
+                  **({"error_code": result.failure} if result.failure else {}),
+                  rows_new=c.applications + c.direct + c.checks + c.reviews, rows_updated=c.rejections + c.closures + c.actions + c.direct_updates,
                   not_understood=c.not_understood)  # fmt: skip
     return result

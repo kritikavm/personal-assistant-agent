@@ -491,3 +491,5 @@ A fake mailbox is a JSON list of messages: `{gmail_id, date, category, labels, f
 - The §11.4 brief check (the main summary names no company or sender) is Layer A for now (`tests/test_jobs_session.py`: the `run` session's tools return no email or row text); the 6 brief cases rerun with jobs on in M16 (decided 2026-11-25).
 - The eval code itself is tested offline (`tests/test_jobs_evals.py`): a scripted perfect Claude meets every target, a wrong one fails, each extra case passes or fails as it should.
 - **Order:** Layer A and the fakes first (steps 2–4 of the plan); Layer B only after the session flow is built; real Gmail and Drive only after both pass.
+
+*Note (2026-11-30):* a not-understood email now adds a Tab 2 review row. The jobs set's `sheet` counts assume none; a case with a not-understood email will show one more direct row in the M16 full rerun, which is expected.
