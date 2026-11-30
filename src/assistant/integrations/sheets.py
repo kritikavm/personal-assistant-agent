@@ -4,8 +4,10 @@ Step 2 (2026-11-25): the interface and the sheet layout. Step 6 (2026-11-30): th
 `GoogleSheetsClient` (ARCHITECTURE §14.12), with `drive.file` only. Its only API calls:
 - `spreadsheets.create` and, right after it on the new sheet only, `spreadsheets.batchUpdate` (dropdowns,
   the green rule): both inside `create()`, used only by `assistant jobs setup`;
-- `spreadsheets.get` with a fields mask (tab IDs and titles), `values.batchGet`, `values.batchUpdate`,
-  `values.append`, on the stored sheet ID;
+- `spreadsheets.get` with a fields mask (tab IDs, titles and row counts), `values.batchGet` and
+  `values.batchUpdate`, on the stored sheet ID. New rows are written into the empty rows below the last
+  used row, never inserted (fixed 2026-11-30: an inserted row under the header copied its bold and fell
+  outside the green rule and the dropdowns, which Google moved down);
 - Drive `files.get(fields="trashed")` on the stored sheet ID.
 Every value write uses VALUE_INPUT (RAW). Nothing is logged here; cell text never leaves this module but
 to the caller.
@@ -89,12 +91,17 @@ class SheetsClient(Protocol):
         ...
 
     def write(self, spreadsheet_id: str, cells: list[CellWrite], appends: list[RowAppend]) -> None:
-        """`values.batchUpdate` (one range per changed cell) and `append`, both with VALUE_INPUT."""
+        """One `values.batchUpdate` with VALUE_INPUT: a range per changed cell, and each new row in the
+        empty rows below the last used row (never inserted)."""
         ...
 
     def headers(self, spreadsheet_id: str) -> dict[Tab, list[str]]:
         """The header row of each tab only (for `doctor`); a missing tab has no entry."""
         ...
+
+
+class SheetFull(SheetsError):
+    """A tab has no empty rows left for the new rows. Nothing was written; I add rows at the bottom."""
 
 
 class SheetCreateIncomplete(SheetsError):
@@ -182,10 +189,15 @@ class GoogleSheetsClient:
             raise SheetsError(e.__class__.__name__) from None
         return SheetStatus.trashed if meta.get("trashed") else SheetStatus.ok
 
-    def _titles(self, spreadsheet_id: str) -> dict[Tab, str]:
-        meta = self._run(lambda: self._api("sheets").spreadsheets().get(spreadsheetId=spreadsheet_id, fields="sheets.properties(sheetId,title)"))
-        by_id = {s["properties"]["sheetId"]: s["properties"]["title"] for s in meta.get("sheets", [])}
+    def _meta(self, spreadsheet_id: str) -> dict[Tab, tuple[str, int]]:
+        """Each saved tab's current title and row count (the grid size, used rows or not)."""
+        meta = self._run(lambda: self._api("sheets").spreadsheets().get(
+            spreadsheetId=spreadsheet_id, fields="sheets.properties(sheetId,title,gridProperties.rowCount)"))  # fmt: skip
+        by_id = {p["sheetId"]: (p["title"], int(p.get("gridProperties", {}).get("rowCount", 0))) for p in (s["properties"] for s in meta.get("sheets", []))}
         return {tab: by_id[sid] for tab, sid in self.tabs.items() if sid in by_id}
+
+    def _titles(self, spreadsheet_id: str) -> dict[Tab, str]:
+        return {t: title for t, (title, _) in self._meta(spreadsheet_id).items()}
 
     def _get(self, spreadsheet_id: str, titles: dict[Tab, str], suffix: str = "") -> dict[Tab, list[list[str]]]:
         order = [t for t in Tab if t in titles]
@@ -207,12 +219,16 @@ class GoogleSheetsClient:
         return {t: (v[0] if v else []) for t, v in self._get(spreadsheet_id, self._titles(spreadsheet_id), "!1:1").items()}
 
     def write(self, spreadsheet_id: str, cells: list[CellWrite], appends: list[RowAppend]) -> None:
-        """Headers are read again first, so a column moved during the run is still written in the right place.
-        Cells first (their row numbers don't change), then the new rows at the bottom of each tab."""
+        """Both tabs are read again first: the headers, so a column moved during the run is still written in
+        the right place, and the last used row (in any column, mine included), so new rows go into the empty
+        rows below it. Those rows already carry normal text, the dropdowns and the green rule; nothing is
+        inserted, so no row moves. One `values.batchUpdate`, RAW."""
         if not cells and not appends:
             return
-        titles = self._titles(spreadsheet_id)
-        header = {t: (v[0] if v else []) for t, v in self._get(spreadsheet_id, titles, "!1:1").items()}
+        meta = self._meta(spreadsheet_id)
+        titles = {t: title for t, (title, _) in meta.items()}
+        tables = self._get(spreadsheet_id, titles)
+        header = {t: (v[0] if v else []) for t, v in tables.items()}
 
         def col(tab: Tab, name: str) -> int:
             if tab not in header or name not in header[tab]:
@@ -220,21 +236,19 @@ class GoogleSheetsClient:
             return header[tab].index(name)
 
         data = [{"range": f"{_quote(titles[c.tab])}!{column_letter(col(c.tab, c.column))}{c.row}", "values": [[c.value]]} for c in cells]
-        rows: dict[Tab, list[list[str]]] = {}
+        next_row = {t: len(v) + 1 for t, v in tables.items()}  # batchGet leaves out empty rows at the end
         for a in appends:
             for name in a.values:
                 col(a.tab, name)
-            rows.setdefault(a.tab, []).append([a.values.get(h, "") for h in header[a.tab]])
-        for value in [c.value for c in cells] + [v for r in rows.values() for row in r for v in row]:
-            if not isinstance(value, str):
-                raise SheetsError("not_text")
-        if data:
-            self._run(lambda: self._api("sheets").spreadsheets().values().batchUpdate(
-                spreadsheetId=spreadsheet_id, body={"valueInputOption": VALUE_INPUT, "data": data}))  # fmt: skip
-        for tab, values in rows.items():
-            self._run(lambda tab=tab, values=values: self._api("sheets").spreadsheets().values().append(
-                spreadsheetId=spreadsheet_id, range=_quote(titles[tab]), valueInputOption=VALUE_INPUT, insertDataOption="INSERT_ROWS",
-                body={"values": values}))  # fmt: skip
+            n, width = next_row[a.tab], len(header[a.tab])
+            if n > meta[a.tab][1]:
+                raise SheetFull(a.tab.value)
+            data.append({"range": f"{_quote(titles[a.tab])}!A{n}:{column_letter(width - 1)}{n}", "values": [[a.values.get(h, "") for h in header[a.tab]]]})
+            next_row[a.tab] = n + 1
+        if any(not isinstance(v, str) for d in data for row in d["values"] for v in row):
+            raise SheetsError("not_text")
+        self._run(lambda: self._api("sheets").spreadsheets().values().batchUpdate(
+            spreadsheetId=spreadsheet_id, body={"valueInputOption": VALUE_INPUT, "data": data}))  # fmt: skip
 
     def create(self, timezone: str, title: str = SHEET_TITLE) -> CreatedSheet:
         """`assistant jobs setup` only (FR-51): two tabs, bold frozen header, hidden Row ID, then the

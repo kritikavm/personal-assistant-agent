@@ -23,6 +23,7 @@ from assistant.integrations.sheets import (
     GoogleSheetsClient,
     RowAppend,
     SheetCreateIncomplete,
+    SheetFull,
     SheetsClient,
     SheetsError,
     SheetStatus,
@@ -69,15 +70,22 @@ class Node:
 
 
 class FakeGoogle:
-    """Both services, a sheet in memory (title, tabs by sheetId, values as text) and every request recorded."""
+    """Both services and a sheet in memory, modelling the Google behaviour that matters here:
+    - each tab is a grid of `rows` rows; row 1 is the bold header, rows 2.. are the "data" rows set up by
+      `create` (normal text, dropdowns, inside the green rule);
+    - a values write lands only in existing rows ("exceeds grid limits" past the end);
+    - `values.append` with INSERT_ROWS inserts new rows below the table, copying the row above's format
+      (the header's bold on an empty tab) and outside the rule (the bug found live 2026-11-30)."""
 
-    def __init__(self, tabs=None, titles=None, trashed=False):
+    def __init__(self, tabs=None, titles=None, trashed=False, rows=1000):
         self.log: list[tuple] = []
         self.built: list[tuple] = []
         self.titles = titles or {0: APP, 1: DIR}
         self.values = {self.titles[i]: [list(HEADERS[t])] for t, i in TABS.items() if i in self.titles}
-        for title, rows in (tabs or {}).items():
-            self.values[title] = rows
+        for title, vals in (tabs or {}).items():
+            self.values[title] = vals
+        self.grid = {title: rows for title in self.values}
+        self.format = {title: ["header"] + ["data"] * (rows - 1) for title in self.values}
         self.trashed = trashed
         self.errors: dict[str, Exception] = {}
 
@@ -85,26 +93,63 @@ class FakeGoogle:
         self.built.append((api, version))
         return Node(self, self.log, api)
 
+    def _title(self, a1):
+        title, _, rest = a1.partition("!")
+        return title.strip("'").replace("''", "'"), rest
+
+    def _put(self, title, row, col, value):
+        if row > self.grid[title]:
+            raise http_error(400)  # exceeds grid limits
+        vals = self.values.setdefault(title, [])
+        while len(vals) < row:
+            vals.append([])
+        r = vals[row - 1]
+        r.extend([""] * (col + 1 - len(r)))
+        r[col] = value
+        while vals and not any(v != "" for v in vals[-1]):  # Google's batchGet leaves out empty rows at the end
+            vals.pop()
+
     def answer(self, name, kw):
         if name in self.errors:
             raise self.errors[name]
         if name == "drive.files.get":
             return {"trashed": self.trashed}
         if name == "sheets.spreadsheets.get":
-            return {"sheets": [{"properties": {"sheetId": i, "title": t}} for i, t in self.titles.items()]}
+            return {"sheets": [{"properties": {"sheetId": i, "title": t, "gridProperties": {"rowCount": self.grid.get(t, 1000)}}} for i, t in self.titles.items()]}
         if name == "sheets.spreadsheets.values.batchGet":
             out = []
             for r in kw["ranges"]:
-                title, _, suffix = r.partition("!")
-                rows = self.values.get(title.strip("'").replace("''", "'"), [])
-                out.append({"values": rows[:1] if suffix == "1:1" else rows})
+                title, suffix = self._title(r)
+                vals = self.values.get(title, [])
+                out.append({"values": [list(x) for x in (vals[:1] if suffix == "1:1" else vals)]})
             return {"valueRanges": out}
+        if name == "sheets.spreadsheets.values.batchUpdate":
+            for d in kw["body"]["data"]:
+                title, a1 = self._title(d["range"])
+                first = a1.split(":")[0]
+                letters = "".join(ch for ch in first if ch.isalpha())
+                row = int("".join(ch for ch in first if ch.isdigit()))
+                col0 = sum((ord(ch) - 64) * 26**i for i, ch in enumerate(reversed(letters))) - 1
+                for j, v in enumerate(d["values"][0]):
+                    self._put(title, row, col0 + j, v)
+            return {}
+        if name == "sheets.spreadsheets.values.append":
+            title, _ = self._title(kw["range"])
+            at = len(self.values[title])  # below the table
+            for k, row in enumerate(kw["body"]["values"]):
+                self.format[title].insert(at + k, self.format[title][at + k - 1])  # copies the row above
+                self.grid[title] += 1
+                self.values[title].insert(at + k, list(row))
+            return {}
         if name == "sheets.spreadsheets.create":
             return {"spreadsheetId": SID, "sheets": [{"properties": {"sheetId": s["properties"]["sheetId"], "title": s["properties"]["title"]}} for s in kw["body"]["sheets"]]}
         return {}
 
     def calls(self, name=None):
         return [c for c in self.log if name is None or c[0] == name]
+
+    def row_format(self, title, row):
+        return self.format[title][row - 1]
 
 
 def client(g: FakeGoogle, tabs=TABS) -> GoogleSheetsClient:
@@ -153,7 +198,7 @@ def test_read_finds_tabs_by_id_and_returns_text():
     assert r.header[Tab.applications] == list(HEADERS[Tab.applications]) and r.rows[Tab.applications] == [["", "2026-11-30", "Analyst", "Acme"]]
     assert r.header[Tab.direct] == list(HEADERS[Tab.direct]) and r.rows[Tab.direct] == []
     get = g.calls("sheets.spreadsheets.get")[0][1]
-    assert get == {"spreadsheetId": SID, "fields": "sheets.properties(sheetId,title)"}
+    assert get == {"spreadsheetId": SID, "fields": "sheets.properties(sheetId,title,gridProperties.rowCount)"}
     bg = g.calls("sheets.spreadsheets.values.batchGet")[0][1]
     assert bg["ranges"] == ["'My apps (renamed)'", f"'{DIR}'"] and bg["valueRenderOption"] == "FORMATTED_VALUE" and bg["spreadsheetId"] == SID
 
@@ -186,7 +231,7 @@ def test_headers_reads_row_1_only():
 
 
 def test_write_puts_cells_under_their_header_with_raw():
-    g = FakeGoogle()
+    g = FakeGoogle(tabs={APP: [list(HEADERS[Tab.applications])] + [["x"]] * 4, DIR: [list(HEADERS[Tab.direct]), ["y"]]})
     client(g).write(SID, [CellWrite(Tab.applications, 5, "Application status", "Rejected"), CellWrite(Tab.direct, 2, "Comment", "'=1+1")], [])
     up = g.calls("sheets.spreadsheets.values.batchUpdate")
     assert len(up) == 1
@@ -198,28 +243,69 @@ def test_write_puts_cells_under_their_header_with_raw():
 
 def test_write_follows_a_column_i_moved():
     moved = ["Company", "Job ID", "Date applied", "Job title", "Notes (mine)", "Application status", "Comment", "My action", "Row ID"]
-    g = FakeGoogle(tabs={APP: [moved]})
+    g = FakeGoogle(tabs={APP: [moved, ["a"], ["b"]]})
     client(g).write(SID, [CellWrite(Tab.applications, 3, "Application status", "Closed")], [])
     assert g.calls("sheets.spreadsheets.values.batchUpdate")[0][1]["body"]["data"][0]["range"] == f"'{APP}'!F3"
 
 
-def test_appends_go_to_the_bottom_of_each_tab_in_header_order():
+NEW = {"Company": "Acme", "Job title": "Analyst", "Application status": "Action needed", ROW_ID: "r-000001"}
+
+
+def test_a_new_row_on_an_empty_tab_goes_into_row_2_with_the_data_format():
+    """The live bug (2026-11-30): an inserted row copied the header's bold and fell outside the green rule."""
     g = FakeGoogle()
-    new = {"Company": "Acme", "Job title": "Analyst", "Application status": "Applied", ROW_ID: "r-000001"}
-    client(g).write(SID, [], [RowAppend(Tab.applications, new), RowAppend(Tab.applications, {**new, ROW_ID: "r-000002"}),
+    client(g).write(SID, [], [RowAppend(Tab.applications, NEW)])
+    assert g.values[APP][1] == ["", "", "Analyst", "Acme", "Action needed", "", "", "r-000001"]
+    assert g.row_format(APP, 2) == "data" and g.row_format(APP, 1) == "header" and g.grid[APP] == 1000  # nothing inserted
+    (up,) = g.calls("sheets.spreadsheets.values.batchUpdate")
+    assert up[1]["body"]["data"] == [{"range": f"'{APP}'!A2:H2", "values": [["", "", "Analyst", "Acme", "Action needed", "", "", "r-000001"]]}]
+    assert up[1]["body"]["valueInputOption"] == "RAW" and g.calls("sheets.spreadsheets.values.append") == []
+
+
+def test_new_rows_go_below_the_last_used_row_in_header_order():
+    g = FakeGoogle(tabs={APP: [list(HEADERS[Tab.applications]), ["", "", "Old", "Co"]], DIR: [list(HEADERS[Tab.direct])]})
+    client(g).write(SID, [], [RowAppend(Tab.applications, NEW), RowAppend(Tab.applications, {**NEW, ROW_ID: "r-000002"}),
                               RowAppend(Tab.direct, {"Sender name": "Priya", ROW_ID: "r-000003"})])  # fmt: skip
-    ap = g.calls("sheets.spreadsheets.values.append")
-    assert [c[1]["range"] for c in ap] == [f"'{APP}'", f"'{DIR}'"]
-    assert all(c[1]["valueInputOption"] == "RAW" and c[1]["insertDataOption"] == "INSERT_ROWS" and c[1]["spreadsheetId"] == SID for c in ap)
-    assert ap[0][1]["body"]["values"][0] == ["", "", "Analyst", "Acme", "Applied", "", "", "r-000001"]
-    assert len(ap[0][1]["body"]["values"]) == 2 and ap[1][1]["body"]["values"] == [["Priya", "", "", "", "", "r-000003"]]
+    data = g.calls("sheets.spreadsheets.values.batchUpdate")[0][1]["body"]["data"]
+    assert [d["range"] for d in data] == [f"'{APP}'!A3:H3", f"'{APP}'!A4:H4", f"'{DIR}'!A2:F2"]
+    assert data[2]["values"] == [["Priya", "", "", "", "", "r-000003"]]
+    assert [g.row_format(APP, n) for n in (3, 4)] == ["data", "data"]
 
 
-def test_cells_are_written_before_new_rows():
+def test_a_cleared_row_stays_a_gap_and_nothing_moves():
+    """A row I cleared (not deleted) is left empty; new rows go below the last used row, so no row shifts."""
+    rows = [list(HEADERS[Tab.applications]), ["", "", "A", "Co", "", "", "", "r-000001"], [], ["", "", "C", "Co", "", "", "", "r-000003"]]
+    g = FakeGoogle(tabs={APP: [list(r) for r in rows]})
+    client(g).write(SID, [], [RowAppend(Tab.applications, {**NEW, ROW_ID: "r-000004"})])
+    assert g.values[APP][:4] == rows and g.values[APP][4][-1] == "r-000004"
+
+
+def test_my_own_column_counts_as_used():
+    mine = list(HEADERS[Tab.applications]) + ["Notes (mine)"]
+    g = FakeGoogle(tabs={APP: [mine, ["", "", "", "", "", "", "", "", "a note only I wrote"]]})
+    client(g).write(SID, [], [RowAppend(Tab.applications, NEW)])
+    assert g.calls("sheets.spreadsheets.values.batchUpdate")[0][1]["body"]["data"][0]["range"] == f"'{APP}'!A3:I3"
+    assert g.values[APP][1][-1] == "a note only I wrote"
+
+
+def test_a_full_tab_stops_the_write_before_anything_is_written():
+    g = FakeGoogle(tabs={APP: [list(HEADERS[Tab.applications]), ["a"]]}, rows=2)
+    with pytest.raises(SheetFull):
+        client(g).write(SID, [CellWrite(Tab.applications, 2, "Comment", "x")], [RowAppend(Tab.applications, NEW)])
+    assert g.calls("sheets.spreadsheets.values.batchUpdate") == []
+
+
+def test_the_fake_shows_why_inserting_was_wrong():
+    """Google's INSERT_ROWS under the header copies its format: the reason the client no longer appends."""
     g = FakeGoogle()
+    g.answer("sheets.spreadsheets.values.append", {"range": f"'{APP}'", "body": {"values": [["x"]]}})
+    assert g.row_format(APP, 2) == "header"
+
+
+def test_cells_and_new_rows_go_in_one_call():
+    g = FakeGoogle(tabs={APP: [list(HEADERS[Tab.applications]), ["a"]]})
     client(g).write(SID, [CellWrite(Tab.applications, 2, "Comment", "x")], [RowAppend(Tab.direct, {ROW_ID: "r-000009"})])
-    names = [c[0] for c in g.calls() if "values.batchUpdate" in c[0] or "values.append" in c[0]]
-    assert names == ["sheets.spreadsheets.values.batchUpdate", "sheets.spreadsheets.values.append"]
+    assert len(g.calls("sheets.spreadsheets.values.batchUpdate")) == 1
 
 
 def test_nothing_to_write_makes_no_call():
@@ -240,7 +326,7 @@ def test_a_missing_column_stops_the_write_before_anything_is_written(change):
 
 
 def test_a_write_error_is_a_sheets_error():
-    g = FakeGoogle()
+    g = FakeGoogle(tabs={APP: [list(HEADERS[Tab.applications]), ["a"]]})
     g.errors["sheets.spreadsheets.values.batchUpdate"] = http_error(500)
     with pytest.raises(SheetsError):
         client(g).write(SID, [CellWrite(Tab.applications, 2, "Comment", "x")], [])

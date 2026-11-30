@@ -22,6 +22,7 @@ from assistant.integrations.sheets import (
     SENDER,
     STATUS,
     SUBJECT,
+    SheetFull,
     SheetsClient,
     SheetsError,
     SheetStatus,
@@ -57,6 +58,7 @@ class JobsReason(StrEnum):
     sheet_error = "sheet_error"
     sheet_layout = "sheet_layout"
     sheet_write_failed = "sheet_write_failed"
+    sheet_full = "sheet_full"  # a tab has no empty rows left for the new rows (step 6 fix)
     sheet_rows_moved = "sheet_rows_moved"
     gmail_error = "gmail_error"
     dry_run = "jobs_dry_run"  # not read in a dry run (decided 2026-11-25): no Gmail, no session, no sheet
@@ -229,6 +231,8 @@ async def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin, 
     if cells or appends:
         try:
             sheets.write(sid, cells, appends)
+        except SheetFull:
+            return JobsOutcome("partial", JobsReason.sheet_full, counts=tracker.counts, fetched=out.fetched, excluded=out.excluded, emails=out.emails, sessions=out.sessions)
         except SheetsError:
             return JobsOutcome("partial", JobsReason.sheet_write_failed, counts=tracker.counts, fetched=out.fetched, excluded=out.excluded, emails=out.emails, sessions=out.sessions)
         try:

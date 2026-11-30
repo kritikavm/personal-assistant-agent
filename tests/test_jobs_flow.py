@@ -428,6 +428,22 @@ def test_a_failed_sheet_write_records_nothing(tmp_path):
     assert out.reason is JobsReason.sheet_write_failed and w.jobs_text() == before and out.reminders == []
 
 
+def test_a_full_tab_records_nothing_and_says_add_rows(tmp_path):
+    from assistant.flows.daily_run import JOBS_GAPS
+    from assistant.integrations.sheets import SheetFull
+
+    w = World(tmp_path, last_read=TWO_WEEKS)
+
+    def full(*a, **kw):
+        raise SheetFull("applications")
+
+    w.sheets.write = full
+    before = w.jobs_text()
+    out = w.run(BASE_RESULTS)
+    assert out.reason is JobsReason.sheet_full and out.failed and w.jobs_text() == before and out.reminders == []
+    assert "add rows at the bottom of the tab" in JOBS_GAPS[JobsReason.sheet_full]
+
+
 def test_rows_moved_during_the_write_is_partial(tmp_path):
     s = load_sheet_states()
     sheet = FakeSheets.from_rows(s["applications"], s["direct"])

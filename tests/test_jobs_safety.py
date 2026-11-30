@@ -70,7 +70,7 @@ def test_raw_is_the_only_value_input_and_no_user_entered():
     assert 'VALUE_INPUT = "RAW"' in sheets
     # every values write names VALUE_INPUT
     assert sheets.count(".values().batchUpdate(") == sheets.count('body={"valueInputOption": VALUE_INPUT') == 1
-    assert sheets.count(".values().append(") == sheets.count("valueInputOption=VALUE_INPUT, insertDataOption") == 1
+    assert not re.search(r"\.values\(\)\s*\.\s*append\(", sheets) and "insertDataOption" not in sheets and "INSERT_ROWS" not in sheets  # rows are never inserted (fix 2026-11-30)
 
 
 def test_sheets_client_has_no_delete_or_share():
@@ -101,11 +101,11 @@ def test_sheets_and_drive_apis_are_only_used_in_sheets_py():
 
 
 def test_only_the_listed_sheets_calls_exist():
-    """S-26: spreadsheets create/get/batchUpdate and values batchGet/batchUpdate/append; nothing else."""
+    """S-26: spreadsheets create/get/batchUpdate and values batchGet/batchUpdate; nothing else (no append: fix 2026-11-30)."""
     sheets = (SRC / "integrations" / "sheets.py").read_text()
     spread = set(re.findall(r"\.spreadsheets\(\)\.(\w+)\(", sheets))
     values = set(re.findall(r"\.values\(\)\.(\w+)\(", sheets))
-    assert spread == {"create", "get", "batchUpdate", "values"} and values == {"batchGet", "batchUpdate", "append"}
+    assert spread == {"create", "get", "batchUpdate", "values"} and values == {"batchGet", "batchUpdate"}
     assert "values().clear" not in sheets and "batchClear" not in sheets and "deleteSheet" not in sheets and "deleteDimension" not in sheets
     # the formatting batchUpdate (not values) appears once, inside create(), on the sheet it just made
     create = sheets[sheets.index("    def create("):]
@@ -113,7 +113,7 @@ def test_only_the_listed_sheets_calls_exist():
     assert ".spreadsheets().batchUpdate(spreadsheetId=sid," in create
     # spreadsheets.get only with the tab-ID/title fields mask (never grid data)
     assert sheets.count(".spreadsheets().get(") == 1
-    assert '.spreadsheets().get(spreadsheetId=spreadsheet_id, fields="sheets.properties(sheetId,title)")' in sheets
+    assert 'spreadsheetId=spreadsheet_id, fields="sheets.properties(sheetId,title,gridProperties.rowCount)"))' in sheets
     assert "includeGridData" not in sheets
 
 

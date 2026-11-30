@@ -99,6 +99,7 @@ JOBS_GAPS = {
     JobsReason.sheet_error: "the job tracker sheet couldn't be read.",
     JobsReason.sheet_layout: "a column in the job tracker sheet was renamed or deleted",
     JobsReason.sheet_write_failed: "the job tracker sheet couldn't be written; the next run reads the same mail again.",
+    JobsReason.sheet_full: "the job tracker sheet has no empty rows left; add rows at the bottom of the tab. The next run reads the same mail again.",
     JobsReason.sheet_rows_moved: "rows moved while the sheet was being written (sorted mid-run?); the next run repairs it.",
     JobsReason.gmail_error: "Gmail couldn't be read; the next run catches up.",
     JobsReason.session_failed: "the jobs session stopped (usage or an error); the rest of the mail is read next run.",
