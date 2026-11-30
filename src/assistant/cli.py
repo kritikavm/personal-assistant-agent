@@ -144,6 +144,7 @@ def doctor() -> None:
         if prefs.retired_keys():
             typer.echo(f"WARN  preferences: {', '.join(prefs.retired_keys())} no longer used (the daily plan replaced them); delete these lines")
 
+    access = None
     try:
         access = check_google_scopes(google_tokens(), allowed_scopes(prefs))
     except ScopeError as e:
@@ -171,6 +172,10 @@ def doctor() -> None:
     typer.echo(_checks_line(prefs))
     if prefs is not None:
         typer.echo(_jobs_line(prefs))
+        if jobs_configured(prefs):
+            line = _sheet_line(data_dir, prefs, access)
+            errors += line.startswith("FAIL")
+            typer.echo(line)
 
     raise typer.Exit(code=1 if errors else 0)
 
@@ -199,7 +204,40 @@ def _jobs_line(prefs) -> str:
         return f"OK    Job tracker: off (jobs.enabled: false); {lists}"
     if not j.exclude.sender_domains:
         return f"WARN  Job tracker: on, but no excluded sender domains are listed; {lists}"
-    return f"WARN  Job tracker: on, but Gmail and the sheet aren't connected yet (M18 steps 5-7); {lists}"
+    return f"WARN  Job tracker: on, but Gmail isn't connected yet (M18 step 7); {lists}"
+
+
+def _sheet_line(data_dir: Path, prefs, access) -> str:
+    """M18 step 6: the job sheet's state, from Drive `trashed` and the header rows only (never row contents)."""
+    from assistant.integrations.sheets import HEADERS, SheetsError, SheetStatus, Tab
+    from assistant.jobs.store import JobsStateError, load_jobs
+
+    bad = "FAIL" if prefs.jobs.enabled else "WARN"  # a problem only matters once jobs are on
+    try:
+        jobs = load_jobs(data_dir)
+    except JobsStateError:
+        return f"{bad}  Job sheet: data/jobs.json is invalid"
+    if jobs.spreadsheet_id is None:
+        return f"{'WARN' if prefs.jobs.enabled else 'OK  '}  Job sheet: not set up yet; run `assistant jobs setup`"
+    if access is None:
+        return f"{bad}  Job sheet: not checked (see the Google Calendar line)"
+    if access.calendar is not CalendarAccess.connected or access.jobs_missing:
+        return f"{bad}  Job sheet: not checked; the Google login lacks Gmail and Drive access (run `assistant auth google`)"
+    client = sheets_client(data_dir)
+    try:
+        status = client.status(jobs.spreadsheet_id)
+        if status is not SheetStatus.ok:
+            fix = {SheetStatus.trashed: "it's in the Drive trash; restore it, or run `assistant jobs setup --new`",
+                   SheetStatus.not_found: "it wasn't found; run `assistant jobs setup --new` if it was deleted",
+                   SheetStatus.no_access: "it can't be opened (run `assistant auth google`)"}[status]  # fmt: skip
+            return f"{bad}  Job sheet: {fix}"
+        header = client.headers(jobs.spreadsheet_id)
+    except SheetsError as e:
+        return f"{bad}  Job sheet: couldn't be checked ({e})"
+    missing = [f"{tab.value}: {h}" for tab in Tab for h in HEADERS[tab] if h not in header.get(tab, [])]
+    if missing:
+        return f"{bad}  Job sheet: column(s) renamed or deleted: {', '.join(missing)}; rename them back"
+    return "OK    Job sheet: found, not in the trash, both tabs and all columns present"
 
 
 _ACCESS_FIX = {
@@ -1149,11 +1187,82 @@ def inbox_accept_removals(yes: bool = typer.Option(False, "--yes", "-y", help="D
         raise _fail([f"a Reminders delete failed ({applied.error}); the next daily run tries again"])
 
 
+# --- jobs setup (PRD FR-51, FR-62, ARCHITECTURE §14.12, M18 step 6) ----------------------------------------
+
+
+def sheets_client(data_dir: Path):
+    """The real job sheet client, with the tab IDs from jobs.json. Tests replace this."""
+    from assistant.integrations.sheets import GoogleSheetsClient
+    from assistant.jobs.store import JobsStateError, load_jobs
+
+    try:
+        tabs = load_jobs(data_dir).tabs
+    except JobsStateError:
+        tabs = {}
+    return GoogleSheetsClient(google_auth.load_credentials, tabs)
+
+
+SHEET_URL = "https://docs.google.com/spreadsheets/d/{}/edit"
+
+
+@jobs_app.command("setup")
+def jobs_setup(new: bool = typer.Option(False, "--new", help="Create a new sheet even though one is set up (asks first; the old one is left as it is).")) -> None:
+    """Create the job tracker sheet in your Drive (FR-51). Never deletes, trashes or changes another file."""
+    from assistant.integrations.sheets import SheetCreateIncomplete, SheetsError
+    from assistant.jobs.store import JobsStateError, load_jobs, save_jobs
+
+    data_dir = config.default_data_dir()
+    try:
+        start = startup_checks(data_dir, tokens=google_tokens())
+    except (BillingCredentialError, ScopeError) as e:
+        raise _fail([str(e)]) from None
+    except config.PreferencesError as e:
+        raise _fail([f"preferences: {p}" for p in e.problems]) from None
+    prefs = start.prefs
+    if not start.jobs_scopes:
+        raise _fail(["The Google login doesn't include Gmail and Drive access (gmail.readonly, drive.file); run `assistant auth google` "
+                     "and tick every box. Nothing was created."])  # fmt: skip
+    if not interactive():
+        raise _fail(["`jobs setup` runs in a terminal only. Nothing was created."])
+    try:
+        jobs = load_jobs(data_dir)
+    except JobsStateError as e:
+        raise _fail([f"jobs.json: {p}" for p in e.problems]) from None
+    if jobs.spreadsheet_id is not None:
+        if not new:
+            raise _fail([f"A job sheet is already set up: {SHEET_URL.format(jobs.spreadsheet_id)}",
+                         "Run `assistant jobs setup --new` to create another (the old one is left as it is). Nothing was created."])  # fmt: skip
+        if not typer.confirm("Create a new sheet? The old one is left as it is.", default=False):
+            typer.echo("Nothing was created.")
+            return
+    with RunLog(data_dir, "jobs.setup", prefs.tz) as log:
+        try:
+            with run_lock(data_dir):
+                try:
+                    made = sheets_client(data_dir).create(prefs.timezone)
+                except SheetCreateIncomplete as e:
+                    log.event("jobs_setup", status="incomplete")
+                    raise _fail([f"The sheet was created but its dropdowns or green rule couldn't be added: {SHEET_URL.format(e.spreadsheet_id)}",
+                                 "Delete it in Drive and run `assistant jobs setup` again. Nothing was saved in jobs.json."]) from None  # fmt: skip
+                except SheetsError as e:
+                    log.error(e)
+                    raise _fail([f"The sheet couldn't be created ({e}). Nothing was saved."]) from None
+                jobs = load_jobs(data_dir)
+                jobs.spreadsheet_id, jobs.tabs = made.spreadsheet_id, made.tabs
+                save_jobs(data_dir, type(jobs).model_validate(jobs.model_dump()))
+        except RunLockedError as e:
+            log.error(e)
+            raise _fail([str(e), "Nothing was created."]) from None
+        log.event("jobs_setup", status="new" if new else "created")
+    typer.echo(f"Created the job tracker sheet: {SHEET_URL.format(made.spreadsheet_id)}")
+    typer.echo("Saved its ID in data/jobs.json. Jobs stay off until you turn them on (M18 step 7).")
+
+
 # --- jobs backfill (PRD FR-60, ARCHITECTURE §14.5, M18 step 4) --------------------------------------------
 
 
 def interactive() -> bool:
-    """A terminal that can answer the backfill's question (tests patch this)."""
+    """A terminal that can answer a question (`jobs setup`, `jobs backfill`; tests patch this)."""
     import sys
 
     return sys.stdin.isatty()

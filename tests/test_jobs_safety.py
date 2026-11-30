@@ -64,14 +64,22 @@ def test_raw_is_the_only_value_input_and_no_user_entered():
     for path in product_files():
         text = path.read_text()
         assert "USER_ENTERED" not in text, path
-        for m in re.findall(r"""valueInputOption\s*=\s*([^,\)\s]+)""", text):
+        for m in re.findall(r"""valueInputOption["']?\s*[=:]\s*([^,\)\}\s]+)""", text):
             assert m in ('"RAW"', "VALUE_INPUT"), (path, m)
-    assert 'VALUE_INPUT = "RAW"' in (SRC / "integrations" / "sheets.py").read_text()
+    sheets = (SRC / "integrations" / "sheets.py").read_text()
+    assert 'VALUE_INPUT = "RAW"' in sheets
+    # every values write names VALUE_INPUT
+    assert sheets.count(".values().batchUpdate(") == sheets.count('body={"valueInputOption": VALUE_INPUT') == 1
+    assert sheets.count(".values().append(") == sheets.count("valueInputOption=VALUE_INPUT, insertDataOption") == 1
 
 
 def test_sheets_client_has_no_delete_or_share():
     names = {n.lower() for n in dir(SheetsClient) if not n.startswith("_")}
-    assert names == {"status", "read", "write"}
+    assert names == {"status", "read", "write", "headers"}
+    from assistant.integrations.sheets import GoogleSheetsClient
+
+    public = {n for n in dir(GoogleSheetsClient) if not n.startswith("_") and callable(getattr(GoogleSheetsClient, n))}
+    assert public == {"status", "read", "write", "headers", "create"}
 
 
 def test_no_drive_call_other_than_trashed():
@@ -79,6 +87,43 @@ def test_no_drive_call_other_than_trashed():
         text = path.read_text()
         for call in re.findall(r"\.files\(\)\s*\.\s*(\w+)", text):
             assert call == "get", (path, call)
+    sheets = (SRC / "integrations" / "sheets.py").read_text()
+    assert not re.search(r"\.(permissions|revisions|comments|replies|drives|changes|about)\(\)", sheets)
+    assert re.findall(r"\.files\(\)\.get\(([^)]*)\)", sheets) == ['fileId=spreadsheet_id, fields="trashed"']
+
+
+def test_sheets_and_drive_apis_are_only_used_in_sheets_py():
+    for path in product_files():
+        if path.name == "sheets.py":
+            continue
+        text = path.read_text()
+        assert not re.search(r"""build\(\s*["'](sheets|drive)""", text) and ".spreadsheets()" not in text and ".files()" not in text, path
+
+
+def test_only_the_listed_sheets_calls_exist():
+    """S-26: spreadsheets create/get/batchUpdate and values batchGet/batchUpdate/append; nothing else."""
+    sheets = (SRC / "integrations" / "sheets.py").read_text()
+    spread = set(re.findall(r"\.spreadsheets\(\)\.(\w+)\(", sheets))
+    values = set(re.findall(r"\.values\(\)\.(\w+)\(", sheets))
+    assert spread == {"create", "get", "batchUpdate", "values"} and values == {"batchGet", "batchUpdate", "append"}
+    assert "values().clear" not in sheets and "batchClear" not in sheets and "deleteSheet" not in sheets and "deleteDimension" not in sheets
+    # the formatting batchUpdate (not values) appears once, inside create(), on the sheet it just made
+    create = sheets[sheets.index("    def create("):]
+    assert len(re.findall(r"\.spreadsheets\(\)\.batchUpdate\(", sheets)) == 1
+    assert ".spreadsheets().batchUpdate(spreadsheetId=sid," in create
+    # spreadsheets.get only with the tab-ID/title fields mask (never grid data)
+    assert sheets.count(".spreadsheets().get(") == 1
+    assert '.spreadsheets().get(spreadsheetId=spreadsheet_id, fields="sheets.properties(sheetId,title)")' in sheets
+    assert "includeGridData" not in sheets
+
+
+def test_create_is_called_only_by_jobs_setup():
+    for path in product_files():
+        text = path.read_text()
+        if path.name in ("sheets.py",):
+            continue
+        for m in re.finditer(r"\.create\(prefs\.timezone\)", text):
+            assert path.name == "cli.py" and "def jobs_setup" in text[: m.start()].rsplit("\n@", 1)[-1], path
 
 
 # --- S-28: nothing is fetched (safety test 17) ------------------------------------------------------------

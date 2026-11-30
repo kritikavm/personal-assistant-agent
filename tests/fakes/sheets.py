@@ -45,6 +45,12 @@ class FakeSheets:
             raise SheetsError("read")
         return SheetRead(header={t: list(self.header[t]) for t in Tab}, rows=copy.deepcopy(self.tabs))
 
+    def headers(self, spreadsheet_id: str) -> dict[Tab, list[str]]:
+        self.calls.append(("headers", spreadsheet_id))
+        if self.fail_read:
+            raise SheetsError("read")
+        return {t: list(self.header[t]) for t in Tab}
+
     def write(self, spreadsheet_id: str, cells: list[CellWrite], appends: list[RowAppend], value_input: str = VALUE_INPUT) -> None:
         self.calls.append(("write", spreadsheet_id, len(cells), len(appends)))
         self.value_inputs.append(value_input)

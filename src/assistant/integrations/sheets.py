@@ -1,13 +1,20 @@
 """The job tracker Google Sheet (M18, PRD FR-51–FR-56, S-26).
 
-Step 2 (2026-11-25): the interface and the sheet layout. The real client (Sheets API with `drive.file`,
-`spreadsheets.create`, `values.batchGet`, `values.batchUpdate` and `append`, Drive `files.get` with
-`fields=trashed` only) is added in step 6. Every write uses VALUE_INPUT, and only on the stored sheet ID.
+Step 2 (2026-11-25): the interface and the sheet layout. Step 6 (2026-11-30): the real client,
+`GoogleSheetsClient` (ARCHITECTURE §14.12), with `drive.file` only. Its only API calls:
+- `spreadsheets.create` and, right after it on the new sheet only, `spreadsheets.batchUpdate` (dropdowns,
+  the green rule): both inside `create()`, used only by `assistant jobs setup`;
+- `spreadsheets.get` with a fields mask (tab IDs and titles), `values.batchGet`, `values.batchUpdate`,
+  `values.append`, on the stored sheet ID;
+- Drive `files.get(fields="trashed")` on the stored sheet ID.
+Every value write uses VALUE_INPUT (RAW). Nothing is logged here; cell text never leaves this module but
+to the caller.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 VALUE_INPUT = "RAW"  # S-26: cells are never parsed as formulas (codebase test)
 
@@ -84,3 +91,186 @@ class SheetsClient(Protocol):
     def write(self, spreadsheet_id: str, cells: list[CellWrite], appends: list[RowAppend]) -> None:
         """`values.batchUpdate` (one range per changed cell) and `append`, both with VALUE_INPUT."""
         ...
+
+    def headers(self, spreadsheet_id: str) -> dict[Tab, list[str]]:
+        """The header row of each tab only (for `doctor`); a missing tab has no entry."""
+        ...
+
+
+class SheetCreateIncomplete(SheetsError):
+    """The spreadsheet was created but its dropdowns or green rule couldn't be added. Not saved."""
+
+    def __init__(self, spreadsheet_id: str):
+        self.spreadsheet_id = spreadsheet_id
+        super().__init__("formatting failed")
+
+
+@dataclass(frozen=True)
+class CreatedSheet:
+    spreadsheet_id: str
+    tabs: dict[Tab, int]  # Sheets sheetId of each tab (kept in jobs.json, so a renamed tab still works)
+
+
+SHEET_TITLE = "Job tracker"  # FR-51
+GREEN = {"red": 0.85, "green": 0.94, "blue": 0.83}  # Q12: Action needed rows
+DROPDOWNS = {(Tab.applications, STATUS): STATUSES, (Tab.applications, MY_ACTION): MY_ACTIONS, (Tab.direct, MY_ACTION): MY_ACTIONS}
+
+
+def column_letter(index: int) -> str:
+    """0 → A, 25 → Z, 26 → AA."""
+    out = ""
+    index += 1
+    while index:
+        index, rem = divmod(index - 1, 26)
+        out = chr(65 + rem) + out
+    return out
+
+
+def _quote(title: str) -> str:
+    return "'" + title.replace("'", "''") + "'"
+
+
+def _default_build(api: str, version: str, credentials: Any) -> Any:
+    from googleapiclient.discovery import build
+
+    return build(api, version, credentials=credentials, cache_discovery=False)
+
+
+class GoogleSheetsClient:
+    """The real job tracker client (S-26). `tabs` are the sheetIds from jobs.json; tabs are found by ID,
+    so renaming one keeps working, and a deleted tab reads as missing (the layout check names its columns)."""
+
+    RETRIES = 2
+
+    def __init__(self, credentials: Callable[[], Any], tabs: dict[Tab, int], build: Callable[[str, str, Any], Any] = _default_build):
+        self.credentials, self.tabs, self.build = credentials, dict(tabs), build
+        self._sheets = self._drive = None
+
+    # --- services (built on first use, so a Keychain or network problem becomes a SheetsError) ---
+
+    def _api(self, name: str) -> Any:
+        if name == "drive":
+            if self._drive is None:
+                self._drive = self.build("drive", "v3", self.credentials())
+            return self._drive
+        if self._sheets is None:
+            self._sheets = self.build("sheets", "v4", self.credentials())
+        return self._sheets
+
+    def _run(self, make: Callable[[], Any]) -> Any:
+        try:
+            return make().execute(num_retries=self.RETRIES)
+        except SheetsError:
+            raise
+        except Exception as e:  # noqa: BLE001 - HttpError, transport, login: the caller sees one error type
+            raise SheetsError(e.__class__.__name__) from None
+
+    # --- the calls ---
+
+    def status(self, spreadsheet_id: str) -> SheetStatus:
+        from googleapiclient.errors import HttpError
+
+        try:
+            meta = self._api("drive").files().get(fileId=spreadsheet_id, fields="trashed").execute(num_retries=self.RETRIES)
+        except HttpError as e:
+            if e.resp.status == 404:
+                return SheetStatus.not_found
+            if e.resp.status == 403:
+                return SheetStatus.no_access
+            raise SheetsError(f"HttpError{e.resp.status}") from None
+        except Exception as e:  # noqa: BLE001
+            raise SheetsError(e.__class__.__name__) from None
+        return SheetStatus.trashed if meta.get("trashed") else SheetStatus.ok
+
+    def _titles(self, spreadsheet_id: str) -> dict[Tab, str]:
+        meta = self._run(lambda: self._api("sheets").spreadsheets().get(spreadsheetId=spreadsheet_id, fields="sheets.properties(sheetId,title)"))
+        by_id = {s["properties"]["sheetId"]: s["properties"]["title"] for s in meta.get("sheets", [])}
+        return {tab: by_id[sid] for tab, sid in self.tabs.items() if sid in by_id}
+
+    def _get(self, spreadsheet_id: str, titles: dict[Tab, str], suffix: str = "") -> dict[Tab, list[list[str]]]:
+        order = [t for t in Tab if t in titles]
+        if not order:
+            return {}
+        ranges = [_quote(titles[t]) + suffix for t in order]
+        got = self._run(lambda: self._api("sheets").spreadsheets().values().batchGet(
+            spreadsheetId=spreadsheet_id, ranges=ranges, valueRenderOption="FORMATTED_VALUE", majorDimension="ROWS"))  # fmt: skip
+        out = {}
+        for tab, vr in zip(order, got.get("valueRanges", []), strict=False):
+            out[tab] = [[str(v) for v in row] for row in vr.get("values", [])]
+        return out
+
+    def read(self, spreadsheet_id: str) -> SheetRead:
+        tables = self._get(spreadsheet_id, self._titles(spreadsheet_id))
+        return SheetRead(header={t: (v[0] if v else []) for t, v in tables.items()}, rows={t: v[1:] for t, v in tables.items()})
+
+    def headers(self, spreadsheet_id: str) -> dict[Tab, list[str]]:
+        return {t: (v[0] if v else []) for t, v in self._get(spreadsheet_id, self._titles(spreadsheet_id), "!1:1").items()}
+
+    def write(self, spreadsheet_id: str, cells: list[CellWrite], appends: list[RowAppend]) -> None:
+        """Headers are read again first, so a column moved during the run is still written in the right place.
+        Cells first (their row numbers don't change), then the new rows at the bottom of each tab."""
+        if not cells and not appends:
+            return
+        titles = self._titles(spreadsheet_id)
+        header = {t: (v[0] if v else []) for t, v in self._get(spreadsheet_id, titles, "!1:1").items()}
+
+        def col(tab: Tab, name: str) -> int:
+            if tab not in header or name not in header[tab]:
+                raise SheetsError("column_missing")
+            return header[tab].index(name)
+
+        data = [{"range": f"{_quote(titles[c.tab])}!{column_letter(col(c.tab, c.column))}{c.row}", "values": [[c.value]]} for c in cells]
+        rows: dict[Tab, list[list[str]]] = {}
+        for a in appends:
+            for name in a.values:
+                col(a.tab, name)
+            rows.setdefault(a.tab, []).append([a.values.get(h, "") for h in header[a.tab]])
+        for value in [c.value for c in cells] + [v for r in rows.values() for row in r for v in row]:
+            if not isinstance(value, str):
+                raise SheetsError("not_text")
+        if data:
+            self._run(lambda: self._api("sheets").spreadsheets().values().batchUpdate(
+                spreadsheetId=spreadsheet_id, body={"valueInputOption": VALUE_INPUT, "data": data}))  # fmt: skip
+        for tab, values in rows.items():
+            self._run(lambda tab=tab, values=values: self._api("sheets").spreadsheets().values().append(
+                spreadsheetId=spreadsheet_id, range=_quote(titles[tab]), valueInputOption=VALUE_INPUT, insertDataOption="INSERT_ROWS",
+                body={"values": values}))  # fmt: skip
+
+    def create(self, timezone: str, title: str = SHEET_TITLE) -> CreatedSheet:
+        """`assistant jobs setup` only (FR-51): two tabs, bold frozen header, hidden Row ID, then the
+        dropdowns (other values warned about, not rejected; decided 2026-11-30) and the green rule (Q12)."""
+        sheets = []
+        for i, tab in enumerate(Tab):
+            heads = HEADERS[tab]
+            sheets.append({
+                "properties": {"sheetId": i, "title": TAB_TITLES[tab], "index": i, "gridProperties": {"frozenRowCount": 1}},
+                "data": [{"startRow": 0, "startColumn": 0,
+                          "rowData": [{"values": [{"userEnteredValue": {"stringValue": h}, "userEnteredFormat": {"textFormat": {"bold": True}}} for h in heads]}],
+                          "columnMetadata": [{"hiddenByUser": h == ROW_ID} for h in heads]}],
+            })  # fmt: skip
+        body = {"properties": {"title": title, "timeZone": timezone}, "sheets": sheets}
+        made = self._run(lambda: self._api("sheets").spreadsheets().create(body=body, fields="spreadsheetId,sheets.properties(sheetId,title)"))
+        sid = made["spreadsheetId"]
+        by_title = {s["properties"]["title"]: s["properties"]["sheetId"] for s in made.get("sheets", [])}
+        tabs = {tab: by_title[TAB_TITLES[tab]] for tab in Tab if TAB_TITLES[tab] in by_title}
+        if len(tabs) != len(Tab):
+            raise SheetCreateIncomplete(sid)
+        requests = []
+        for (tab, name), choices in DROPDOWNS.items():
+            c = HEADERS[tab].index(name)
+            requests.append({"setDataValidation": {
+                "range": {"sheetId": tabs[tab], "startRowIndex": 1, "startColumnIndex": c, "endColumnIndex": c + 1},
+                "rule": {"condition": {"type": "ONE_OF_LIST", "values": [{"userEnteredValue": v} for v in choices]}, "strict": False, "showCustomUi": True},
+            }})  # fmt: skip
+        status_col = column_letter(HEADERS[Tab.applications].index(STATUS))
+        requests.append({"addConditionalFormatRule": {"index": 0, "rule": {
+            "ranges": [{"sheetId": tabs[Tab.applications], "startRowIndex": 1, "startColumnIndex": 0, "endColumnIndex": len(HEADERS[Tab.applications])}],
+            "booleanRule": {"condition": {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": f'=${status_col}2="Action needed"'}]},
+                            "format": {"backgroundColor": GREEN}},
+        }}})  # fmt: skip
+        try:
+            self._run(lambda: self._api("sheets").spreadsheets().batchUpdate(spreadsheetId=sid, body={"requests": requests}))
+        except SheetsError:
+            raise SheetCreateIncomplete(sid) from None
+        self.tabs = tabs
+        return CreatedSheet(sid, tabs)
