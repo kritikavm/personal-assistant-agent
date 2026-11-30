@@ -387,7 +387,7 @@ def test_doctor_gmail_line_ok_uses_an_after_now_search(world):
     (q,) = world.gmail.queries
     after = int(re.search(r"after:(\d+)", q).group(1))
     assert abs(after - datetime.now(UTC).timestamp()) < 120  # after now: no message can match
-    assert q.startswith("(category:primary OR category:updates)") and "-from:examplebank.example" in q  # the real job search
+    assert q.startswith("category:primary -in:sent") and "-from:examplebank.example" in q  # the real job search
 
 
 def test_doctor_gmail_unreachable_warns_while_off_and_fails_when_on(world):

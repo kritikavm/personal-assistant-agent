@@ -301,7 +301,7 @@ PRD §13 (S-25–S-31), ARCHITECTURE §14. Uses the PRD §13.12 decisions of 202
 |---|---|---|
 | Google scopes | `calendar.events.readonly` | + `gmail.readonly`, + `drive.file` (exactly these three) |
 | What Google allows | read calendar events | read **all** mail (every label and category); create files and open only files this app created |
-| What our code does | reads events | searches Primary + Updates minus excluded senders; reads plain text of the matches only; creates and edits one sheet |
+| What our code does | reads events | searches Primary only (since 2026-11-30) minus excluded senders; reads plain text of the matches only; creates and edits one sheet |
 
 `gmail.readonly` is broader than needed (Google has no per-category or per-sender scope), so the narrowing is done by the search and code, and tested (§14.2). It can't send, change or delete mail in any case. `gmail.readonly` is a *restricted* scope: fine for an app in Testing with me as the only test user (D4); publishing would need Google's security assessment, which is out of scope.
 

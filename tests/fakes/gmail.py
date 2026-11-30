@@ -76,7 +76,7 @@ class FakeGmail:
 
     def _matches(self, m: dict[str, Any], q: dict[str, Any]) -> bool:
         labels = set(m.get("labels", []))
-        if m.get("category", "primary") not in ("primary", "updates") or labels & {"SENT", "DRAFT", "SPAM", "TRASH"}:
+        if m.get("category", "primary") != "primary" or labels & {"SENT", "DRAFT", "SPAM", "TRASH"}:
             return False
         if datetime.fromisoformat(m["date"]).timestamp() <= q["after"]:
             return False

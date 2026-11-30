@@ -40,7 +40,7 @@ def head(frm: str, subject: str = "Hello") -> MessageHeaders:
 def test_query_is_exact():
     after = datetime.fromisoformat("2026-11-19T07:00:00-08:00")
     assert build_query(J, after) == (
-        "(category:primary OR category:updates) -in:sent -in:drafts -in:spam -in:trash after:1795100400"
+        "category:primary -in:sent -in:drafts -in:spam -in:trash after:1795100400"
         " -from:examplebank.example -from:examplebank.bank.example -from:gov.example -from:clinic.example -from:insureco.example"
         ' -subject:"password reset" -subject:"verification code" -subject:"sign-in code" -subject:"one-time password"'
     )
@@ -63,9 +63,10 @@ def test_categories_and_folders_in_the_fake_search():
     gmail = FakeGmail(load_mailbox("mail_base"))
     found = {r.message_id for r in gmail.search(build_query(J, NOW - timedelta(days=30)))}
     by_id = {m["gmail_id"]: m for m in load_mailbox("mail_base")}
-    assert {by_id[i]["category"] for i in found} == {"primary", "updates"}
+    assert {by_id[i]["category"] for i in found} == {"primary"}  # Updates, Promotions and Social are never read (Primary only, 2026-11-30)
     assert not any("SENT" in by_id[i]["labels"] for i in found)
-    assert len(found) == len([m for m in by_id.values() if m["category"] in ("primary", "updates") and "SENT" not in m["labels"]])
+    assert len(found) == len([m for m in by_id.values() if m["category"] == "primary" and "SENT" not in m["labels"]])
+    assert {"18c0000000000016", "18c0000000000017"} - found == {"18c0000000000016", "18c0000000000017"}  # the two Updates messages
 
 
 def test_fake_search_rejects_an_unknown_query():

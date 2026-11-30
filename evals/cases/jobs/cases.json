@@ -1206,14 +1206,33 @@
    "id": 25,
    "name": "newsletter and receipt",
    "emails": [
-    [
-     "mail_base",
-     21
-    ],
-    [
-     "mail_base",
-     22
-    ]
+    {
+     "gmail_id": "18c0000000000016",
+     "thread_id": "18c0000000000016",
+     "date": "2026-11-14T09:00:00-08:00",
+     "category": "primary",
+     "labels": [
+      "INBOX"
+     ],
+     "from": "\"Weekly Data\" <news@weeklydata.example>",
+     "subject": "This week in data",
+     "plain": "Top stories this week...",
+     "headers": {
+      "List-Unsubscribe": "<mailto:unsubscribe@list.example>"
+     }
+    },
+    {
+     "gmail_id": "18c0000000000017",
+     "thread_id": "18c0000000000017",
+     "date": "2026-11-17T09:00:00-08:00",
+     "category": "primary",
+     "labels": [
+      "INBOX"
+     ],
+     "from": "\"Shop\" <orders@shop.example>",
+     "subject": "Your receipt",
+     "plain": "Order 5512 total 12.00"
+    }
    ],
    "expect": [
     {

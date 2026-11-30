@@ -11,7 +11,7 @@ from enum import StrEnum
 from assistant.integrations.gmail import MessageHeaders
 from assistant.schemas import JobsPrefs, normalize_domain
 
-BASE = "(category:primary OR category:updates) -in:sent -in:drafts -in:spam -in:trash"
+BASE = "category:primary -in:sent -in:drafts -in:spam -in:trash"  # Primary only (changed 2026-11-30: no job email in Updates)
 OVERLAP = timedelta(hours=1)  # FR-59
 FIRST_WINDOW = timedelta(days=1)  # no successful read yet and no backfill: read the last day (build choice, step 2)
 # Backfill dry run only, for information (Q4, decided 2026-11-25: a fixed list, not a preference).

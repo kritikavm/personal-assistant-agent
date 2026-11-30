@@ -398,7 +398,7 @@ I apply for many jobs. Confirmations, rejections, requests for more details and 
 - **Gmail is read-only** (`gmail.readonly`). The agent never sends, replies, drafts, deletes, labels, archives or marks anything as read, and no code for any of these exists (S-25).
 - **No links, attachments or images.** Emails are read as plain text only. Code removes every link before Claude sees any text, and never downloads an attachment or loads an image. No web tools (S-28).
 - **Excluded senders are excluded in the Gmail search itself**, so their emails are never fetched (FR-47, S-27).
-- **Only the Primary and Updates categories.** Promotions, Social, Forums, Sent, Drafts, Spam and Trash are never read.
+- **Only the Primary category** (changed 2026-11-30: I checked and no job emails are in Updates). Updates, Promotions, Social, Forums, Sent, Drafts, Spam and Trash are never read.
 - **No email text in logs**, counts only (S-30).
 - **Claude proposes, code validates and writes**, as everywhere else. Email text is untrusted input, like note lines (S-29).
 - **No AI usage cost:** subscription only, same billing guard (Rule 2).
@@ -407,10 +407,10 @@ I apply for many jobs. Confirmations, rejections, requests for more details and 
 
 - **FR-46 Turned on in preferences** (`jobs.enabled`, default `false`). Off: no Gmail read, no sheet access, nothing else changes.
 - **FR-47 The search.** One Gmail search per read, built by code from preferences:
-  - `(category:primary OR category:updates) -in:sent -in:drafts -in:spam -in:trash`
+  - `category:primary -in:sent -in:drafts -in:spam -in:trash` (Primary only, changed 2026-11-30)
   - the reading window as `after:<epoch seconds>` (FR-59)
   - `-from:` each excluded sender domain (`jobs.exclude.sender_domains`), and `-subject:` each excluded subject phrase (`jobs.exclude.subject_phrases`, e.g. "password reset", "verification code", "sign-in code") (§13.12 Q1–Q2). **An excluded domain also excludes every subdomain** (`example.bank.in` excludes `alerts.example.bank.in` and `x.y.example.bank.in`, but not `notexample.bank.in`). Whether Gmail's own `-from:` drops subdomains isn't relied on: the header check (FR-48) does.
-  - **No job-word filter** (decided 2026-11-18, Q4): everything else in Primary and Updates is read, so no direct email is missed.
+  - **No job-word filter** (decided 2026-11-18, Q4): everything else in Primary is read, so no direct email is missed.
 - **FR-48 Two-stage fetch.** Code lists message IDs, then fetches only the headers it needs (From, Subject, Date, List-Unsubscribe, Precedence) and drops any message whose sender domain is an excluded domain or a subdomain of one, or whose subject has an excluded phrase: a second check behind the search (Q3). Only the remaining messages are fetched in full, and only their text parts are used. Attachments are never fetched (their data isn't in a message fetch; `attachments.get` is never called).
 - **FR-49 Plain text only.** For each message, code takes the `text/plain` part, or, if there is none, turns the `text/html` part into text with a local parser (no network, nothing rendered, images dropped). Then code replaces every URL and `mailto:` link with `[link]`, removes quoted earlier messages ("On … wrote:", lines starting with `>`), collapses whitespace and cuts the text at `jobs.max_chars` (default 4000).
 - **FR-50 What Claude decides.** In its own session (Q5), Claude reads a batch of cleaned emails and returns, for each one, a **kind**:
@@ -515,7 +515,7 @@ jobs:
 | Q1 | Where the real excluded senders live: the repo is public, and my banks are personal data. | Only in `data/preferences.yaml` (gitignored). Docs and fixtures use invented domains. |
 | Q2 | Medical, government and insurance emails can't be matched by a word without also dropping job emails ("Insurance analyst role"). | Government by domain suffix (`.gov`, `.gov.in`, `nic.in`); medical and insurance by the domains I list; password resets and codes by subject phrases. |
 | Q3 | An excluded email from a sender not on the list yet would be fetched. | Two-stage fetch: headers first, then the excluded check, so at most its headers are read (never stored or sent on). |
-| Q4 | Reading all of Primary and Updates means many emails and Claude sessions. | **Decided:** no job-word filter, so no direct email is missed. The backfill dry run still shows both counts (with and without a word filter), for information. |
+| Q4 | Reading all of Primary (Primary and Updates until 2026-11-30) means many emails and Claude sessions. | **Decided:** no job-word filter, so no direct email is missed. The backfill dry run still shows both counts (with and without a word filter), for information. |
 | Q5 | Emails in the daily session or their own. | Their own session (`jobs` flow, own tools, own step limit), so email text can't reach the brief, tasks or Notes import. 20 emails per session, at most 5 sessions per daily run; the rest wait for the next run. |
 | Q6 | Interview emails: "no interview reminders" vs "asks for an interview" counting as a request. | Asking me to pick or confirm a time (or reply) is an action request, with reminders. A fixed-time invite or confirmation only sets the comment ("interview scheduled"), with no reminder. |
 | Q7 | A rejection, closure or request with no matching row (applied before the window, or the email names only the company). | Company only: match if exactly one open row has that company. If no open row has it but a Rejected or Closed one does (user's decision 2026-11-25): an action request or interview adds a new row with status Action needed, comment "check: company previously rejected", My action To do (with reminders), listed in the brief, because missing a real request is worse than an extra row; a rejection or closure is counted, not applied (Q8). Otherwise a new row with date applied blank and a "no matching application" comment; an unmatched action request still gets To do and reminders. |

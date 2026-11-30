@@ -78,18 +78,18 @@ def test_alerts_and_platform_notifications_add_no_rows(base):
     assert all(r["My action"] == "To do" for r in base.direct())
 
 
-def test_only_primary_and_updates_are_read_and_never_sent_mail(base):
+def test_only_primary_is_read_and_never_sent_mail(base):
     by_id = {m["gmail_id"]: m for m in base.messages}
     read = base.gmail.full_reads()
-    assert {by_id[i]["category"] for i in read} == {"primary", "updates"} and not any("SENT" in by_id[i]["labels"] for i in read)
-    assert len(read) == base.outcome.emails == 23 and base.outcome.sessions == 2  # 15 job emails, 4 alerts, 2 notifications, 2 in Updates
+    assert {by_id[i]["category"] for i in read} == {"primary"} and not any("SENT" in by_id[i]["labels"] for i in read)
+    assert len(read) == base.outcome.emails == 21 and base.outcome.sessions == 2  # 15 job emails, 4 alerts, 2 notifications (Updates not read since 2026-11-30)
 
 
 def test_oldest_first_in_batches_of_twenty(base):
     sizes = [len(b) for b in base.last_script.batches]
     dates = [e.headers.date for b in base.last_script.batches for e in b]
-    assert sizes == [20, 3] and dates == sorted(dates)
-    assert [e.email_id for e in base.last_script.batches[1]] == ["e-001", "e-002", "e-003"]  # IDs per batch; Gmail IDs never shown
+    assert sizes == [20, 1] and dates == sorted(dates)
+    assert [e.email_id for e in base.last_script.batches[1]] == ["e-001"]  # IDs per batch; Gmail IDs never shown
 
 
 def test_job_reminders_planned_with_due_dates(base):
@@ -120,7 +120,7 @@ def test_the_log_holds_counts_only(tmp_path):
         w.run(BASE_RESULTS, log=log)
     text = "".join(p.read_text() for p in (w.data / "logs").glob("*.jsonl"))
     (event,) = [json.loads(line) for line in text.splitlines() if json.loads(line).get("event") == "jobs"]
-    assert event["emails"] == 23 and event["rows_new"] == 9 and event["job_reminders"] == 12 and "redacted" not in event
+    assert event["emails"] == 21 and event["rows_new"] == 9 and event["job_reminders"] == 12 and "redacted" not in event
     for m in w.messages:
         assert m["subject"] not in text and m["gmail_id"] not in text
 

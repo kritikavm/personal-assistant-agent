@@ -104,7 +104,8 @@ A local personal assistant agent for one user on one Mac, built with the Claude 
 **Next step**
 - **V1 published** (2026-10-22): https://github.com/kritikavm/personal-assistant-agent (public).
 - Step 7 Part A (real Gmail client, wiring, `jobs status`, `doctor` Gmail line) built on fakes 2026-11-30, committed (calendar client hardened too: no Keychain token → no service built); Layer A 1597, 20/20 + 1 breakage checks.
-- Next: review step 7 Part A → commit → live, each asked first: exclusion counts → `jobs backfill --dry-run` → backfill (user's terminal) → sheet check → `jobs.enabled: true` → `doctor` → one `run now` · demo video (`docs/demo.md`, fixtures only) · 7-day live validation (`docs/validation.md`) · full eval rerun (M16, 72 sessions; ask first) · CI (pytest + gitleaks on GitHub Actions). Marker format is a Phase 2 item (PRD §11).
+- Live 2026-11-30: exclusion counts 12 domains / 4 phrases; first dry run (Primary + Updates) 841 emails / 43 sessions for 2 months, 431 / 22 for 1 month; search changed to Primary only (user's decision; PRD FR-47 updated).
+- Next: Primary-only dry run → backfill (user's terminal) → sheet check → `jobs.enabled: true` → `doctor` → one `run now` · demo video (`docs/demo.md`, fixtures only) · 7-day live validation (`docs/validation.md`) · full eval rerun (M16, 72 sessions; ask first) · CI (pytest + gitleaks on GitHub Actions). Marker format is a Phase 2 item (PRD §11).
 
 ## Open issues / verify during build
 
