@@ -70,3 +70,16 @@ def fake_notes_for_doctor(monkeypatch):
     from tests.fakes.notes import FakeNote, FakeNotes, FakeRead
 
     monkeypatch.setattr(cli, "notes_client", lambda: FakeNotes([FakeRead(notes=(FakeNote("x-coredata://FAKE/ICNote/p0", "Agent Inbox"),))]))
+
+
+@pytest.fixture(autouse=True)
+def no_google_api(monkeypatch):
+    """No test reaches Google: building a real Gmail, Sheets or Drive service fails the test (M18 step 7)."""
+    from assistant.integrations import gmail, sheets
+
+    def blocked(*a, **k):
+        raise AssertionError("a test tried to build a real Google API client")
+
+    monkeypatch.setattr(gmail, "_default_build", blocked)
+    monkeypatch.setattr(sheets, "_default_build", blocked)
+    monkeypatch.setattr("googleapiclient.discovery.build", blocked)  # the calendar client and anything else

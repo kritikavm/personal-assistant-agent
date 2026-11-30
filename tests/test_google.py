@@ -142,6 +142,17 @@ def test_service_is_built_lazily_so_a_keychain_problem_is_an_outage(monkeypatch)
     assert calendar_window(real, TODAY).available is False
 
 
+def test_no_keychain_login_never_builds_a_calendar_service(monkeypatch):
+    """Without our own token, Google's library must never look for another login (hardened 2026-11-30)."""
+    built = []
+    monkeypatch.setattr("googleapiclient.discovery.build", lambda *a, **k: built.append(a))
+    with pytest.raises(G.CalendarNotConnected):
+        G.GoogleEventsPages(lambda: None).page("primary", {})
+    assert built == []
+    real = G.GoogleCalendarClient(["primary"], TZ, TODAY, G.GoogleEventsPages(lambda: None))
+    assert calendar_window(real, TODAY).available is False and built == []
+
+
 # --- Safety tests 1 and 2 with the real modules present ----------------------------------------------------
 
 

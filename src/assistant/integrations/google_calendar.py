@@ -88,6 +88,10 @@ class EventsPages(Protocol):
         ...
 
 
+class CalendarNotConnected(Exception):
+    """No Google token in the Keychain. Like any other error here, the caller treats the calendar as unavailable."""
+
+
 class CalendarNotFound(Exception):
     """Google answered 404 (or 403 for a calendar this account can't see) for one calendar."""
 
@@ -108,7 +112,10 @@ class GoogleEventsPages:
         from googleapiclient.errors import HttpError
 
         if self.service is None:
-            self.service = build("calendar", "v3", credentials=self.credentials(), cache_discovery=False)
+            creds = self.credentials()
+            if creds is None:  # no Keychain login: never let Google's library look for another one (2026-11-30)
+                raise CalendarNotConnected()
+            self.service = build("calendar", "v3", credentials=creds, cache_discovery=False)
         try:
             return self.service.events().list(calendarId=calendar_id, **params).execute(num_retries=2)
         except HttpError as e:

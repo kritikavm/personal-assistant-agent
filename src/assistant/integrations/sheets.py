@@ -149,19 +149,25 @@ class GoogleSheetsClient:
 
     RETRIES = 2
 
-    def __init__(self, credentials: Callable[[], Any], tabs: dict[Tab, int], build: Callable[[str, str, Any], Any] = _default_build):
+    def __init__(self, credentials: Callable[[], Any], tabs: dict[Tab, int], build: Callable[[str, str, Any], Any] | None = None):
         self.credentials, self.tabs, self.build = credentials, dict(tabs), build
         self._sheets = self._drive = None
 
     # --- services (built on first use, so a Keychain or network problem becomes a SheetsError) ---
 
+    def _creds(self) -> Any:
+        creds = self.credentials()
+        if creds is None:  # no Keychain login: never let Google's library look for another one
+            raise SheetsError("not_connected")
+        return creds
+
     def _api(self, name: str) -> Any:
         if name == "drive":
             if self._drive is None:
-                self._drive = self.build("drive", "v3", self.credentials())
+                self._drive = (self.build or _default_build)("drive", "v3", self._creds())
             return self._drive
         if self._sheets is None:
-            self._sheets = self.build("sheets", "v4", self.credentials())
+            self._sheets = (self.build or _default_build)("sheets", "v4", self._creds())
         return self._sheets
 
     def _run(self, make: Callable[[], Any]) -> Any:
@@ -185,6 +191,8 @@ class GoogleSheetsClient:
             if e.resp.status == 403:
                 return SheetStatus.no_access
             raise SheetsError(f"HttpError{e.resp.status}") from None
+        except SheetsError:
+            raise
         except Exception as e:  # noqa: BLE001
             raise SheetsError(e.__class__.__name__) from None
         return SheetStatus.trashed if meta.get("trashed") else SheetStatus.ok

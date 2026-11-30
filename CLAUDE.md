@@ -17,7 +17,7 @@ A local personal assistant agent for one user on one Mac, built with the Claude 
 ## Non-negotiable rules
 
 1. **Google Calendar is read-only.** Use only the `calendar.events.readonly` OAuth scope, check it at startup, and write no calendar write code. The only writes allowed: the local task files, the agent's own `data/` files, and the Reminders list "Agent Reminders". Never touch any other list.
-   - *M18 (steps 2–6 built; 5–6 live):* Gmail is read-only too (`gmail.readonly`; only `messages.list`/`get`): never send, reply, draft, delete, label, archive or mark read; no links, attachments or images; excluded senders are excluded in the search itself. The one extra write is the job tracker Google Sheet the agent creates (`drive.file`, cells `RAW`, its own columns only). Scopes: nothing beyond calendar + `gmail.readonly` + `drive.file` (calendar only without a `jobs:` block; jobs need both).
+   - *M18 (steps 2–7A built; 5–6 live):* Gmail is read-only too (`gmail.readonly`; only `messages.list`/`get`): never send, reply, draft, delete, label, archive or mark read; no links, attachments or images; excluded senders are excluded in the search itself. The one extra write is the job tracker Google Sheet the agent creates (`drive.file`, cells `RAW`, its own columns only). Scopes: nothing beyond calendar + `gmail.readonly` + `drive.file` (calendar only without a `jobs:` block; jobs need both).
 2. **Zero additional AI cost.** Use the Claude subscription via the Agent SDK only. No API key, no usage credits, no other paid model. Refuse to start if a billing credential is present. If usage is unavailable, stop with a clear error. Never fall back.
 
 ## How we work
@@ -103,7 +103,8 @@ A local personal assistant agent for one user on one Mac, built with the Claude 
 
 **Next step**
 - **V1 published** (2026-10-22): https://github.com/kritikavm/personal-assistant-agent (public).
-- Next: step 7 (real Gmail client, read-only; plan first, each live step asked first) · demo video (`docs/demo.md`, fixtures only) · 7-day live validation (`docs/validation.md`) · full eval rerun (M16, 72 sessions; ask first) · CI (pytest + gitleaks on GitHub Actions). Marker format is a Phase 2 item (PRD §11).
+- Step 7 Part A (real Gmail client, wiring, `jobs status`, `doctor` Gmail line) built on fakes 2026-11-30, committed (calendar client hardened too: no Keychain token → no service built); Layer A 1597, 20/20 + 1 breakage checks.
+- Next: review step 7 Part A → commit → live, each asked first: exclusion counts → `jobs backfill --dry-run` → backfill (user's terminal) → sheet check → `jobs.enabled: true` → `doctor` → one `run now` · demo video (`docs/demo.md`, fixtures only) · 7-day live validation (`docs/validation.md`) · full eval rerun (M16, 72 sessions; ask first) · CI (pytest + gitleaks on GitHub Actions). Marker format is a Phase 2 item (PRD §11).
 
 ## Open issues / verify during build
 

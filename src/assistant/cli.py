@@ -173,9 +173,9 @@ def doctor() -> None:
     if prefs is not None:
         typer.echo(_jobs_line(prefs))
         if jobs_configured(prefs):
-            line = _sheet_line(data_dir, prefs, access)
-            errors += line.startswith("FAIL")
-            typer.echo(line)
+            for line in (_gmail_line(data_dir, prefs, access), _sheet_line(data_dir, prefs, access)):
+                errors += line.startswith("FAIL")
+                typer.echo(line)
 
     raise typer.Exit(code=1 if errors else 0)
 
@@ -204,7 +204,34 @@ def _jobs_line(prefs) -> str:
         return f"OK    Job tracker: off (jobs.enabled: false); {lists}"
     if not j.exclude.sender_domains:
         return f"WARN  Job tracker: on, but no excluded sender domains are listed; {lists}"
-    return f"WARN  Job tracker: on, but Gmail isn't connected yet (M18 step 7); {lists}"
+    return f"OK    Job tracker: on; {lists}"
+
+
+def _last_read_text(value, tz) -> str:
+    return value.astimezone(tz).strftime("%a %d %b %H:%M") if value else "never"
+
+
+def _gmail_line(data_dir: Path, prefs, access) -> str:
+    """M18 step 7: one `messages.list` with the real job search limited to after now, asking only for the size
+    estimate, so it proves access without returning any message ID. Plus the last successful read (counts only)."""
+    from assistant.integrations.gmail import GmailError
+    from assistant.jobs.query import build_query
+    from assistant.jobs.store import JobsStateError, load_jobs
+
+    bad = "FAIL" if prefs.jobs.enabled else "WARN"
+    if access is None:
+        return f"{bad}  Gmail: not checked (see the Google Calendar line)"
+    if access.calendar is not CalendarAccess.connected or access.jobs_missing:
+        return f"{bad}  Gmail: not checked; the Google login lacks Gmail and Drive access (run `assistant auth google`)"
+    try:
+        last = load_jobs(data_dir).last_read
+    except JobsStateError:
+        last = None
+    try:
+        gmail_client().reachable(build_query(prefs.jobs, datetime.now(UTC)))
+    except GmailError as e:
+        return f"{bad}  Gmail: couldn't be reached ({e})"
+    return f"OK    Gmail: reachable (read-only); last successful read: {_last_read_text(last, prefs.tz)}"
 
 
 def _sheet_line(data_dir: Path, prefs, access) -> str:
@@ -950,6 +977,17 @@ def _show_diff(result: RunResult, tz) -> None:
     typer.echo(f"  - {len(diff.delete)} removed, {len(diff.kept)} kept (data missing), {len(diff.forget)} past dropped from state")
 
 
+def _daily_jobs(start, data_dir: Path):
+    """The jobs clients for the daily run: only when jobs are on and both jobs scopes were confirmed (step 7).
+    Otherwise None; the jobs step then reports off, not connected or scopes missing, and Gmail isn't touched."""
+    from assistant.flows.daily_run import JobsClients
+
+    if not start.prefs.jobs.enabled or not start.jobs_scopes:
+        return None
+    gmail, sheets = jobs_clients(start.prefs, data_dir)
+    return JobsClients(gmail, sheets)
+
+
 def _daily(trigger: str, dry_run: bool) -> None:
     data_dir = config.default_data_dir()
     scheduled = trigger == "scheduled"
@@ -985,6 +1023,7 @@ def _daily(trigger: str, dry_run: bool) -> None:
                         notifier=notifier(),
                         log=log,
                         notes=notes_client(),
+                        jobs=_daily_jobs(start, data_dir),
                         jobs_scopes=start.jobs_scopes,
                     )
                 )
@@ -1187,6 +1226,38 @@ def inbox_accept_removals(yes: bool = typer.Option(False, "--yes", "-y", help="D
         raise _fail([f"a Reminders delete failed ({applied.error}); the next daily run tries again"])
 
 
+# --- jobs status (ARCHITECTURE §14.1, M18 step 7): counts only, local, no Google call ----------------------
+
+
+@jobs_app.command("status")
+def jobs_status() -> None:
+    """Counts only, from preferences and data/jobs.json: no Google call, no email or sheet text."""
+    from collections import Counter
+
+    from assistant.jobs.store import KEEP_PROCESSED, JobsStateError, load_jobs
+
+    data_dir = config.default_data_dir()
+    try:
+        prefs = config.load_preferences(data_dir / config.PREFERENCES_FILE)
+    except config.PreferencesError as e:
+        raise _fail([f"preferences: {p}" for p in e.problems]) from None
+    try:
+        jobs = load_jobs(data_dir)
+    except JobsStateError as e:
+        raise _fail([f"jobs.json: {p}" for p in e.problems]) from None
+    j = prefs.jobs
+    typer.echo(f"Jobs:           {'on' if j.enabled else 'off'}{'' if jobs_configured(prefs) else ' (no jobs: block in preferences)'}")
+    typer.echo(f"Sheet:          {'set up' if jobs.spreadsheet_id else 'not set up (run `assistant jobs setup`)'}")
+    typer.echo(f"Last read:      {_last_read_text(jobs.last_read, prefs.tz)}")
+    typer.echo(f"Backfill:       {('done ' + _last_read_text(jobs.backfilled_at, prefs.tz)) if jobs.backfilled_at else 'not done'}")
+    typer.echo(f"Emails handled: {len(jobs.processed)} remembered (each kept {KEEP_PROCESSED.days} days)")
+    tabs = Counter(r.tab.value for r in jobs.rows.values())
+    origins = Counter(r.origin.value for r in jobs.rows.values())
+    typer.echo(f"Rows:           {tabs.get('applications', 0)} applications, {tabs.get('direct', 0)} direct emails "
+               f"({', '.join(f'{n} {o}' for o, n in sorted(origins.items())) or 'none yet'})")  # fmt: skip
+    typer.echo(f"Exclusions:     {len(j.exclude.sender_domains)} sender domain(s), {len(j.exclude.subject_phrases)} subject phrase(s)")
+
+
 # --- jobs setup (PRD FR-51, FR-62, ARCHITECTURE §14.12, M18 step 6) ----------------------------------------
 
 
@@ -1272,9 +1343,16 @@ def backfill_now(tz) -> datetime:
     return datetime.now(tz)  # tests patch this
 
 
+def gmail_client():
+    """The real read-only Gmail client (step 7). Tests replace this."""
+    from assistant.integrations.gmail import GoogleGmailClient
+
+    return GoogleGmailClient(google_auth.load_credentials)
+
+
 def jobs_clients(prefs: Preferences, data_dir: Path):
-    """(Gmail, Sheets) clients, or None. The real ones come in M18 steps 6-7; tests patch this."""
-    return None
+    """(Gmail, Sheets) clients (M18 step 7). Callers check the jobs scopes first; tests patch this."""
+    return gmail_client(), sheets_client(data_dir)
 
 
 _COUNT_NAMES = (("applications", "applications"), ("rejections", "rejections"), ("closures", "closures"), ("actions", "action requests"),
