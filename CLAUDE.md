@@ -110,7 +110,9 @@ A local personal assistant agent for one user on one Mac, built with the Claude 
 - Backfill **done** 2026-11-30 21:57 (user ran it after the batch fixes): 167 emails, 10 sessions, batches 15–20 emails / 39–45k chars, no retries, 22 new rows, 2 updated, 0 not understood.
 - **M19 · Reminder rules v3 + Email subject column** designed 2026-11-30 (PRD §14, ARCHITECTURE §15, EVALS §12, SECURITY §15, IMPLEMENTATION_PLAN M19); P1–P10 decided (P6 changed: a check at each reminder's time, no sync; P5 replaced).
 - M19 docs committed `76270db`. Step 2 (Email subject column on fakes) built, not committed: optional column, written on new rows/updates/interviews from headers, `jobs setup --upgrade`, `doctor` warn; Layer A 1645, 13/13 breakage checks; flaky step 4 log test fixed.
-- Next: review step 2 → commit → live `jobs setup --upgrade` (ask first) → browser check → M19 steps 3–5 · demo video (`docs/demo.md`, fixtures only) · 7-day live validation (`docs/validation.md`) · full eval rerun (M16, 72 sessions; ask first) · CI (pytest + gitleaks on GitHub Actions). Marker format is a Phase 2 item (PRD §11).
+- Step 2 committed `8cfc1fd`; live 2026-12-01: `jobs setup --upgrade` done by the user, column checked in the browser, `doctor` Job sheet OK.
+- Step 3 (dates + deadline checks, functions only, not wired in) built 2026-12-01, not committed; Layer A 1729, 16/16 breakage checks.
+- Next: review step 3 → commit → step 4 (reminder-time checks, job check, launchd; on fakes, not switched on) → step 5 switch-over (ask first) · demo video (`docs/demo.md`, fixtures only) · 7-day live validation (`docs/validation.md`) · full eval rerun (M16, 72 sessions; ask first) · CI (pytest + gitleaks on GitHub Actions). Marker format is a Phase 2 item (PRD §11).
 
 ## Open issues / verify during build
 

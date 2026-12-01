@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
-from assistant.inbox import by_time
+from assistant.inbox import by_time, deadline_from_line
 from assistant.planner import (
     Plan,
     PlannedReminder,
@@ -323,6 +323,56 @@ def build_day_plan(
         seen[planned.key] = planned
     plan.reminders, plan.skipped_defaults = _sorted(seen.values()), skipped
     return plan
+
+
+# --- M19 deadline checks (PRD FR-64, §14.9 P3, P4, P6) ---------------------------------------------------------
+# Not used by the daily run yet: the reminder-time checks (step 4) and the switch-over (step 5) wire them in.
+
+
+@dataclass(frozen=True)
+class DeadlineCheck:
+    """When a task's one extra reminder is decided (P6): at `at`, the check sends `title` only if the task is still open."""
+
+    task_id: str
+    at: datetime  # local, whole minute; never before `now` (a missed time is due at once, P3)
+    title: str
+    due: date | datetime  # the deadline (also the reminder's due date)
+
+    @property
+    def key(self) -> str:
+        return f"deadline:{self.task_id}"  # one reminder per task, ever
+
+
+def deadline_title(task: Task, prefs: Preferences) -> str:
+    """The task title, with "by <time>" or "by <date>" added unless the title already says it (a Notes line keeps
+    its own wording); "Urgent: " in front when the task is urgent (the word itself taken out)."""
+    title, d, tz = _one_line(task.title), task.deadline, prefs.tz
+    said = deadline_from_line(title, (d.astimezone(tz).date() if isinstance(d, datetime) else d), tz) is not None
+    if not said:
+        title = f"{title} by {clock_text(d.astimezone(tz))}" if isinstance(d, datetime) else f"{title} by {d.day} {d:%b}"
+    return _urgent_text(title) if task.urgent else title
+
+
+def deadline_check(task: Task, prefs: Preferences, now: datetime) -> DeadlineCheck | None:
+    """FR-64: date and time → `timed_before` earlier; date only → `date_only_at` on the date; quiet hours by the §8
+    rule. None for a done task, no deadline, or a deadline already passed (the plan shows it overdue, P3). A check
+    time already passed with the deadline still ahead is due now (P3)."""
+    d, tz, rules = task.deadline, prefs.tz, prefs.reminders
+    if task.status is TaskStatus.done or d is None or is_overdue(task, now, prefs):
+        return None
+    if isinstance(d, datetime):
+        at, anchor = shift(d.astimezone(tz), -rules.timed_before, tz), d
+    else:
+        at, anchor = local_at(d, rules.date_only_at, tz), local_at(d + timedelta(days=1), time.min, tz)
+    at, _ = apply_quiet_hours(at, anchor, prefs)
+    current = whole_minute(now.astimezone(tz))
+    return DeadlineCheck(task.id, max(at, current), deadline_title(task, prefs), d)
+
+
+def reminder_checks(tasks: list[Task], prefs: Preferences, now: datetime) -> list[DeadlineCheck]:
+    """Every open task's deadline check, by time (urgent tasks without a deadline have none, FR-66)."""
+    checks = [c for t in tasks if (c := deadline_check(t, prefs, now)) is not None]
+    return sorted(checks, key=lambda c: (c.at, c.task_id))
 
 
 def held(*, calendar_ok: bool, tasks_ok: bool, keep_plan: str | None = None) -> Callable[[ReminderRecord], bool]:

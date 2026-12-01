@@ -8,7 +8,7 @@ followed, and none of it is logged or stored in `state.json` (keys are hashes).
 import hashlib
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -168,6 +168,81 @@ def by_time(text: str) -> time | None:
     elif match[2] is None or not 13 <= hour <= 23 or minute > 59:  # "by 7:30" could be morning or evening
         return None
     return time(hour, minute)
+
+
+# --- M19 (PRD FR-65, §14.9 P1-P2): dates after "by" -------------------------------------------------
+# Not used by the import yet: wired in at the M19 switch-over (step 5) together with the reminder-time checks.
+
+_MONTH_NUMBERS = {
+    "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3, "april": 4, "apr": 4, "may": 5, "june": 6, "jun": 6,
+    "july": 7, "jul": 7, "august": 8, "aug": 8, "september": 9, "sept": 9, "sep": 9, "october": 10, "oct": 10,
+    "november": 11, "nov": 11, "december": 12, "dec": 12,
+}  # fmt: skip
+_MONTH = "(?P<{n}>" + "|".join(sorted(_MONTH_NUMBERS, key=len, reverse=True)) + ")"
+_DAY = r"(?P<{n}>\d{{1,2}})(?:st|nd|rd|th)?"
+_YEAR = r"(?:,?\s+(?P<{n}>\d{{4}}))?"
+_DATE = (rf"(?:{_DAY.format(n='d1')}\s+(?:of\s+)?{_MONTH.format(n='m1')}{_YEAR.format(n='y1')}"
+         rf"|{_MONTH.format(n='m2')}\s+{_DAY.format(n='d2')}{_YEAR.format(n='y2')})")  # fmt: skip
+_TIME = r"(?P<h>\d{1,2})(?:[:.](?P<mi>\d{2}))?\s*(?P<half>[ap])?(?P<m>\.?m\.?)?"
+# by <date>[,] [at] [<time>]   |   by <time> on <date>   |   by <time>
+_BY_DATE = re.compile(rf"(?<!\w)by\s+{_DATE}(?!\w)(?:\s*,?\s*(?:at\s+)?{_TIME}(?!\w))?", re.IGNORECASE)
+_BY_TIME_ON = re.compile(rf"(?<!\w)by\s+{_TIME}(?!\w)\s+on\s+{_DATE}(?!\w)", re.IGNORECASE)
+YEAR_BACK = timedelta(days=30)  # P2: a date with no year up to 30 days before the line's first import is this year's
+
+
+def _clock(h: str | None, mi: str | None, half: str | None, m: str | None) -> time | None:
+    """FR-33's time rule: with am/pm 1-12; without, only a 24-hour HH:MM from 13:00."""
+    if h is None:
+        return None
+    hour, minute = int(h), int(mi or 0)
+    if half and not m:
+        return None
+    if half:
+        if not 1 <= hour <= 12 or minute > 59:
+            return None
+        return time(hour % 12 + (12 if half.lower() == "p" else 0), minute)
+    if mi is None or not 13 <= hour <= 23 or minute > 59:
+        return None
+    return time(hour, minute)
+
+
+def _day(match: re.Match[str], first_seen: date) -> date | None:
+    day, month, year = (match["d1"], match["m1"], match["y1"]) if match["d1"] else (match["d2"], match["m2"], match["y2"])
+    number = _MONTH_NUMBERS[month.lower()]
+    try:
+        if year:
+            return date(int(year), number, int(day))
+        candidate = date(first_seen.year, number, int(day))
+    except ValueError:
+        return None  # "31 Nov", "29 Feb" in a year that hasn't one
+    if candidate >= first_seen - YEAR_BACK:
+        return candidate
+    try:
+        return candidate.replace(year=first_seen.year + 1)
+    except ValueError:
+        return None
+
+
+def deadline_from_line(text: str, first_seen: date, tz: ZoneInfo) -> date | datetime | None:
+    """FR-65 with FR-33: a date after "by" (P1 formats), with or without a time, or a time alone.
+    Date and time → that moment; date only → the date; time only → that time on `first_seen` (P4), unless the
+    line also has another date word ("by 7 pm Friday": no deadline, as §12.7 Q5). None when nothing fits."""
+    found: list[tuple[int, date | datetime | None]] = []
+    for match in _BY_TIME_ON.finditer(text):
+        day, at = _day(match, first_seen), _clock(match["h"], match["mi"], match["half"], match["m"])
+        found.append((match.start(), datetime.combine(day, at, tzinfo=tz) if day and at else None))
+    for match in _BY_DATE.finditer(text):
+        day = _day(match, first_seen)
+        at = _clock(match["h"], match["mi"], match["half"], match["m"])
+        if day is None:
+            found.append((match.start(), None))
+        elif match["h"] is not None and at is None:
+            found.append((match.start(), day))  # "by 2 Dec 9" (not a time): the date alone
+        else:
+            found.append((match.start(), datetime.combine(day, at, tzinfo=tz) if at else day))
+    if found:
+        return min(found, key=lambda f: f[0])[1]  # the first "by" phrase in the line
+    return timed_deadline(text, first_seen, tz)
 
 
 def timed_deadline(text: str, first_seen: date, tz: ZoneInfo) -> datetime | None:

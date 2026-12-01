@@ -143,7 +143,8 @@ class ReminderRules(_Strict):
     meetings: Any = Field(default=None, exclude=True)
     tasks_with_deadline: Any = Field(default=None, exclude=True)
     extra_reminders: Any = Field(default=None, exclude=True)
-    timed_before: Duration = timedelta(minutes=120)  # M17 (FR-40): one reminder before each timed item today
+    timed_before: Duration = timedelta(minutes=120)  # M17 (FR-40): one reminder before each timed item today; M19 (FR-64): before a date-and-time deadline
+    date_only_at: ClockTime = time(12, 0)  # M19 (FR-64): the reminder time on the day of a date-only deadline
     urgent_checks: list[ClockTime] = [time(11, 0), time(15, 0)]  # M17 (FR-41): `check urgent` times; [] = no checks job
 
     @field_validator("urgent_checks")
