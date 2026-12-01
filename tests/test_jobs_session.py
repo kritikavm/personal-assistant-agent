@@ -182,11 +182,17 @@ def test_still_invalid_on_the_last_try_keeps_the_valid_ones(tmp_path):
     assert record[0]["error_paths"] and all("Initrode" not in str(p) for p in record[0]["error_paths"])
 
 
-def test_no_submission_stops_the_batches(tmp_path):
+def test_no_submission_is_split_and_retried_then_becomes_review_rows(tmp_path):
+    """Fix 3 (2026-11-30): a session that never submits no longer blocks the step. The batch is split and
+    retried (at most MAX_RETRY_SESSIONS extra per batch); what still fails becomes review rows."""
+    from assistant.jobs.flow import MAX_RETRY_SESSIONS
+
     w = JobsWorld(tmp_path, last_read=NOW - timedelta(days=14))
     out, record = jobs_run(w, JobsClaude(by_subject(BASE), tries=0))
-    assert out.status == "partial" and out.reason is JobsReason.session_failed and record[0]["failure"] == "no_proposal"
-    assert w.apps() == [] and not out.window_moved
+    assert record[0]["failure"] == "no_proposal" and all(r.get("failure") == "no_proposal" for r in record)
+    assert out.reason is None and out.window_moved and out.sessions == 0 and w.apps() == []
+    assert out.counts.reviews == out.emails == out.fetched_text and out.left == 0
+    assert 0 < out.retries <= MAX_RETRY_SESSIONS * 2  # two batches at most here
 
 
 def test_usage_failure_on_batch_two_keeps_batch_one(tmp_path):
@@ -371,3 +377,35 @@ def test_the_jobs_section_never_breaks_the_brief_layout(tmp_path):
 def test_jobs_prefs_object_is_strict():
     with pytest.raises(ValueError):
         JobsPrefs.model_validate({"enabled": True, "surprise": 1})
+
+
+def test_session_logs_carry_size_turns_and_stop_codes_only(tmp_path):
+    """Fix 1 (2026-11-30): how each jobs session ended, as codes and counts, never text."""
+    import json
+
+    from assistant.logging_setup import RunLog
+
+    class Refuses(JobsClaude):
+        async def __call__(self, prompt, options):
+            self.sessions += 1
+            await call_tool(options, "get_job_emails", {}, [])
+            return SessionResult(text="I can't help with that.", init={}, num_turns=2, stop_reason="refusal", terminal_reason="completed")
+
+    w = JobsWorld(tmp_path, last_read=NOW - timedelta(days=14))
+    with RunLog(w.data, "run.manual", w.prefs.tz) as log:
+        ok = make_classifier(w.prefs, w.now, cwd=w.data, session=JobsClaude(by_subject(BASE)), log=log)
+        asyncio.run(run_jobs(w.data, w.prefs, w.now, gmail=w.gmail, sheets=w.sheets, classify=ok, log=log))
+    events = [json.loads(l) for p in (w.data / "logs").glob("*.jsonl") for l in p.read_text().splitlines()]
+    sessions = [e for e in events if e["event"] == "jobs_session"]
+    assert sessions and all(e["status"] == "ok" and e["chars"] > 0 and e["batch_emails"] > 0 and e["turns"] == 3 for e in sessions)
+
+    (tmp_path / "two").mkdir()
+    w2 = JobsWorld(tmp_path / "two", last_read=NOW - timedelta(days=14))
+    with RunLog(w2.data, "run.manual", w2.prefs.tz) as log:
+        bad = make_classifier(w2.prefs, w2.now, cwd=w2.data, session=Refuses(by_subject(BASE)), log=log)
+        asyncio.run(run_jobs(w2.data, w2.prefs, w2.now, gmail=w2.gmail, sheets=w2.sheets, classify=bad, log=log))
+    text = "".join(p.read_text() for p in (w2.data / "logs").glob("*.jsonl"))
+    failed = [json.loads(l) for l in text.splitlines() if json.loads(l)["event"] == "session_failed"]
+    assert failed and failed[0]["status"] == "no_proposal" and failed[0]["stop_reason"] == "refusal" and failed[0]["terminal_reason"] == "completed"
+    assert failed[0]["turns"] == 2 and failed[0]["chars"] > 0 and failed[0]["batch_emails"] == 20
+    assert "can't help" not in text and "Priya" not in text  # no session text, no email text

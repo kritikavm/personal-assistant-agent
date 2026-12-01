@@ -588,3 +588,86 @@ def test_a_request_with_the_title_after_a_rejection_is_counted(tmp_path):
     w = World(tmp_path, "mail_matching", last_read=TWO_WEEKS)
     out = w.run({0: MATCHING[0], 1: MATCHING[1], 9: {"kind": "action_request", "company": "Acme Corp", "job_title": "Senior Data Analyst"}})
     assert len([r for r in w.apps() if "Acme" in r["Company"]]) == 1 and out.counts.final_ignored == 1 and out.counts.checks == 0
+
+
+# --- One bad batch can't block the step (fixes 2-3, 2026-11-30) -------------------------------------------------
+
+
+def _poison_script(w, poison: set[str], kind: str = "no_proposal"):
+    """The scripted Claude, except that any batch holding a poison email fails the way the real one did."""
+    inner = w.script(BASE_RESULTS)
+    calls: list[list[str]] = []
+
+    async def classify(batch, view):
+        calls.append([e.gmail_id for e in batch])
+        if poison & {e.gmail_id for e in batch}:
+            raise F.JobsSessionError(kind)
+        return await inner(batch, view)
+
+    classify.calls = calls
+    return classify
+
+
+def test_a_poison_email_becomes_one_review_row_and_everything_else_is_saved(tmp_path):
+    w = World(tmp_path, last_read=TWO_WEEKS)
+    script = _poison_script(w, {w.ids[SAM]})
+    out = w.run(script)
+    (row,) = _review_rows(w)
+    assert row["Sender name"] == "Sam Lee"
+    assert out.reason is None and out.window_moved and out.left == 0 and out.emails == out.fetched_text == 21
+    assert len(w.apps()) == 6 and {r["Sender name"] for r in w.direct()} >= {"Priya Raman", "Jordan Kim"}  # the rest applied
+    failed = [c for c in script.calls if w.ids[SAM] in c]
+    assert [len(c) for c in failed] == [20, 10, 5, 3, 2, 1] or len(failed[-1]) == 1  # halved down to Sam alone
+    assert out.retries == len(script.calls) - 2  # batch 1 and batch 2 ran once each as normal sessions
+
+
+def test_a_retryable_failure_never_retries_past_the_budget(tmp_path):
+    w = World(tmp_path, last_read=TWO_WEEKS)
+    script = _poison_script(w, set(w.ids))  # every batch fails
+    out = w.run(script)
+    failed_retries = len(script.calls) - 2  # minus the two first tries
+    assert failed_retries <= 2 * F.MAX_RETRY_SESSIONS
+    assert out.counts.reviews == 21 and out.sessions == 0 and out.reason is None and out.window_moved
+
+
+@pytest.mark.parametrize("kind", ["usage_unavailable", "auth_unavailable", "api_error", "unsafe_session"])
+def test_usage_and_other_failures_are_never_retried(tmp_path, kind):
+    w = World(tmp_path, last_read=TWO_WEEKS)
+    script = _poison_script(w, {w.ids[0]}, kind)
+    out = w.run(script)
+    assert len(script.calls) == 1 and out.retries == 0 and out.reason is JobsReason.session_failed and out.failure == kind
+    assert _review_rows(w) == [] and w.ids[0] not in w.jobs().processed and not out.window_moved
+
+
+def test_size_batches_by_count_and_characters():
+    from types import SimpleNamespace
+
+    items = [(SimpleNamespace(n=i), "x" * size) for i, size in enumerate([100, 100, 300, 50, 500, 10])]
+    batches = F.size_batches(items, count=3, chars=250)
+    assert [[h.n for h, _ in b] for b in batches] == [[0, 1], [2], [3], [4], [5]]  # 300 and 500 alone, each over the cap
+    assert [[h.n for h, _ in b] for b in F.size_batches(items, count=2, chars=10_000)] == [[0, 1], [2, 3], [4, 5]]
+    assert F.size_batches([], 20, 100) == [] and F.BATCH_CHARS == 40_000 and F.BATCH == 20
+
+
+def test_the_flow_batches_by_size_and_keeps_the_session_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(F, "BATCH_CHARS", 1)  # every email alone
+    w = World(tmp_path, last_read=TWO_WEEKS)
+    script = w.script(BASE_RESULTS)
+    out = w.run(script)
+    assert [len(b) for b in script.batches] == [1] * F.MAX_SESSIONS  # Q5: at most 5 sessions a run
+    assert out.more and out.reason is JobsReason.more_waiting and not out.window_moved and out.left == 21 - F.MAX_SESSIONS
+
+
+def test_split_halves_keep_date_order_so_updates_find_their_rows(tmp_path):
+    """Halves are retried in place, oldest first: an action request or rejection is never applied before its application."""
+    w = World(tmp_path, last_read=TWO_WEEKS)
+    out = w.run(_poison_script(w, {w.ids[1]}))  # Globex's application (11-09) is the poison, in batch 1's first quarter
+    acme = [r for r in w.apps() if r["Company"] == "Acme Corp"]
+    # Out of order, Acme's rejection (email 6, in the second quarter) would run before its application (email 0, in the
+    # first quarter, retried after the poison quarter fails) and the row would stay Applied.
+    assert len(acme) == 1 and acme[0]["Application status"] == "Rejected"
+    # out of order the row is made by the rejection instead: no Date applied, comment "no matching application"
+    assert acme[0]["Date applied"] == "2026-11-08" and acme[0]["Comment"].startswith("candidates whose experience")
+    hooli = next(r for r in w.apps() if r["Company"] == "Hooli")
+    assert hooli["Date applied"] == "2026-11-11" and hooli["Application status"] == "Closed"
+    assert out.counts.reviews == 1  # only the poison email

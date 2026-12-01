@@ -253,6 +253,8 @@ class SessionResult:
     duration_ms: int = 0
     session_id: str = ""
     rate_limits: list[str] = field(default_factory=list)  # statuses seen, e.g. "allowed"
+    stop_reason: str | None = None  # the last reply's stop reason (e.g. "end_turn", "refusal"); a code, never text
+    terminal_reason: str | None = None  # why the CLI ended the session, when it says (a code)
 
 
 QueryFn = Callable[..., AsyncIterator[Any]]
@@ -299,6 +301,8 @@ class _Turn:
                 duration_ms=message.duration_ms,
                 session_id=message.session_id,
                 rate_limits=self.rate_limits,
+                stop_reason=_code(getattr(message, "stop_reason", None)),
+                terminal_reason=_code(getattr(message, "terminal_reason", None)),
             )
         return None
 
@@ -313,6 +317,12 @@ class _Turn:
         except ClaudeSDKError as e:
             raise AgentFailure(classify_exception(e, self.assistant_error), e.__class__.__name__) from None
         raise AgentFailure(classify_result(None, None, self.assistant_error), "no_result")
+
+
+def _code(value: Any) -> str | None:
+    """A stop or end reason as a short lowercase code, or None (anything else is dropped, never logged)."""
+    text = str(getattr(value, "value", value) or "").strip().lower()
+    return text if text and len(text) <= 40 and all(c.isalnum() or c in "_." for c in text) else None
 
 
 def _prepare() -> None:

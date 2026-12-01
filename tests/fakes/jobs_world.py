@@ -60,7 +60,7 @@ class World:
         save_jobs(self.data, state)
 
     def run(self, results: dict[int | str, dict[str, Any]] | Script | None = None, *, now: datetime | None = None, log=None, **kw: Any) -> JobsOutcome:
-        script = results if isinstance(results, Script) else self.script(results or {})
+        script = results if isinstance(results, Script) or callable(results) else self.script(results or {})  # any classifier
         self.last_script = script
         return asyncio.run(run_jobs(self.data, self.prefs, now or self.now, gmail=self.gmail, sheets=self.sheets, classify=script, log=log, **kw))
 

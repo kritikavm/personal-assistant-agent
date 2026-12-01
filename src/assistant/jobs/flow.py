@@ -39,6 +39,24 @@ from assistant.schemas import Preferences
 
 BATCH = 20  # emails per session (Q5)
 MAX_SESSIONS = 5  # per daily run (Q5); the backfill has no overall cap, it runs in chunks of this size (step 4)
+# Fixes after the backfill stopped twice on one batch (2026-11-30):
+BATCH_CHARS = 40_000  # email text per session at most, well under the CLI's cap on one tool reply; a long email starts the next batch
+MAX_RETRY_SESSIONS = 6  # failed retries per batch when it's split and retried (enough to isolate one bad email in 20); then review rows
+RETRYABLE = frozenset({"no_proposal", "malformed_output", "step_limit"})  # never usage, login, overage, unsafe or API errors (S-8)
+
+
+def size_batches(texts: list[tuple[MessageHeaders, str]], count: int = BATCH, chars: int = BATCH_CHARS) -> list[list[tuple[MessageHeaders, str]]]:
+    """Consecutive batches, oldest first, each at most `count` emails and `chars` characters of text (an email
+    longer than `chars` on its own still gets a batch of one)."""
+    out: list[list[tuple[MessageHeaders, str]]] = []
+    size = 0
+    for item in texts:
+        if not out or len(out[-1]) >= count or (out[-1] and size + len(item[1]) > chars):
+            out.append([])
+            size = 0
+        out[-1].append(item)
+        size += len(item[1])
+    return out
 
 
 class JobsSessionError(Exception):
@@ -80,12 +98,13 @@ class JobsOutcome:
     missing_columns: list[str] = field(default_factory=list)
     fetched: int = 0  # search hits not processed before
     excluded: int = 0  # dropped by the header check (never fetched in full)
-    emails: int = 0  # read and saved: in a session that finished (fix 2026-11-30; was "fetched in full")
+    emails: int = 0  # read and saved: applied from a finished session, or a review row (fix 2026-11-30; was "fetched in full")
     fetched_text: int = 0  # text fetched in full this time; minus `emails` = fetched but not saved (read again next time)
     failure: str | None = None  # why the jobs session failed (FailureKind value), when it did
     sessions: int = 0
     more: bool = False
     left: int = 0  # kept (not excluded) emails not handled this time: waiting, or not reached after a failure
+    retries: int = 0  # extra sessions run on halves of a failed batch (fix 3, 2026-11-30)
     window_moved: bool = False
     events: list[tuple[str, str]] = field(default_factory=list)  # (what happened, row_id), for the brief
 
@@ -152,7 +171,7 @@ async def run_jobs(
         c = out.counts
         log.event(
             "jobs", status=out.reason.value if out.reason else out.status, fetched=out.fetched, excluded=out.excluded, emails=out.emails,
-            unsaved=out.fetched_text - out.emails, **({"error_code": out.failure} if out.failure else {}),
+            unsaved=out.fetched_text - out.emails, retries=out.retries, **({"error_code": out.failure} if out.failure else {}),
             sessions=out.sessions, rows_new=c.applications + c.direct + c.checks + c.reviews, rows_updated=c.rejections + c.closures + c.actions + c.direct_updates,
             not_understood=c.not_understood, final_ignored=c.final_ignored, suspicious=c.suspicious, unknown_actions=len(out.unknown),
             job_reminders=len(out.reminders), assigned=0 if out.rows is None else out.rows.assigned, more=out.more, window_moved=out.window_moved,
@@ -208,25 +227,54 @@ async def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin, 
         return JobsOutcome("partial", JobsReason.gmail_error, rows=rows, jobs=jobs, fetched=out.fetched, excluded=out.excluded)
     out.fetched_text = len(texts)
 
-    # 5–6. Sessions in batches, then the rules
+    # 5–6. Sessions in batches (by count and size), then the rules
     tracker = Tracker(rows, jobs, tz, origin=origin, today=today, reminder_days=jp.backfill.reminder_days if backfill else None)
     handled = {h.message_id for h in excluded}
-    for b in range(0, len(texts), BATCH):
-        batch = [Email(f"e-{i + 1:03d}", h.message_id, h.thread_id, h, text) for i, (h, text) in enumerate(texts[b : b + BATCH])]
-        try:
-            results = await classify(batch, rows_view(rows, jobs, batch))
-        except JobsSessionError as e:
-            out.status, out.reason, out.failure = "partial", JobsReason.session_failed, str(e) or None
-            break
-        out.sessions += 1
-        out.emails += len(batch)
-        for email in batch:
-            checked = results.get(email.email_id)
+
+    def finish(items: list[tuple[MessageHeaders, str]], results: dict[str, Checked] | None) -> None:
+        for i, (h, text) in enumerate(items):
+            email = Email(f"e-{i + 1:03d}", h.message_id, h.thread_id, h, text)
+            checked = None if results is None else results.get(email.email_id)
             if checked is None:
                 tracker.review(email)  # handled, not offered again; a review row in Tab 2 (2026-11-30)
             else:
                 tracker.apply(email, sender_rules(checked, email, jp))
-            handled.add(email.gmail_id)
+            handled.add(h.message_id)
+        out.emails += len(items)  # saved: applied, or a review row
+
+    batches = size_batches(texts, BATCH, BATCH_CHARS)  # read at call time (tests change them)
+    for n, first in enumerate(batches):
+        if n >= MAX_SESSIONS:  # Q5: the rest waits for the next run (or the backfill's next chunk)
+            out.more = True
+            break
+        queue, extra, stop = [first], 0, False
+        while queue:  # a failed batch is split in half and retried, down to single emails (fix 3, 2026-11-30)
+            items = queue.pop(0)
+            retry = items is not first
+            if retry and extra >= MAX_RETRY_SESSIONS:
+                finish(items, None)  # the retry budget is spent: review rows, so the step moves on
+                continue
+            batch = [Email(f"e-{i + 1:03d}", h.message_id, h.thread_id, h, text) for i, (h, text) in enumerate(items)]
+            out.retries += retry
+            try:
+                results = await classify(batch, rows_view(rows, jobs, batch))
+            except JobsSessionError as e:
+                kind = str(e) or None
+                extra += retry and kind in RETRYABLE  # only failed retries use the budget
+                if kind in RETRYABLE and len(items) > 1:
+                    half = (len(items) + 1) // 2
+                    queue[:0] = [items[:half], items[half:]]
+                    continue
+                if kind in RETRYABLE:  # one email that still fails on its own
+                    finish(items, None)
+                    continue
+                out.status, out.reason, out.failure = "partial", JobsReason.session_failed, kind  # usage, login, ...: stop, never retried
+                stop = True
+                break
+            out.sessions += 1
+            finish(items, results)
+        if stop:
+            break
     out.counts, out.events = tracker.counts, tracker.events
     out.left = len(keep) - len(handled & {h.message_id for h in keep})
 

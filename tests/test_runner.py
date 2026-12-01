@@ -420,3 +420,21 @@ def test_only_the_shadowed_can_use_tool_warning_is_hidden():
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert "shadowed-msg" not in out.stderr and "other-msg" in out.stderr
+
+
+# --- How a session ended (fix 1, 2026-11-30): codes only ------------------------------------------------------
+
+
+def test_the_stop_and_end_reasons_are_kept_as_codes():
+    from dataclasses import replace
+
+    r = replace(result(), stop_reason="refusal")
+    r.terminal_reason = "completed"
+    out, _ = run([init(), reply(), r])
+    assert out.stop_reason == "refusal" and out.terminal_reason == "completed" and out.num_turns == 1
+
+
+@pytest.mark.parametrize("value, code", [("end_turn", "end_turn"), ("REFUSAL", "refusal"), (None, None), ("", None),
+                                         ("has spaces and words", None), ("x" * 41, None), ("ok; drop table", None)])
+def test_only_short_codes_are_kept(value, code):
+    assert runner._code(value) == code
