@@ -236,7 +236,7 @@ def _gmail_line(data_dir: Path, prefs, access) -> str:
 
 def _sheet_line(data_dir: Path, prefs, access) -> str:
     """M18 step 6: the job sheet's state, from Drive `trashed` and the header rows only (never row contents)."""
-    from assistant.integrations.sheets import HEADERS, SheetsError, SheetStatus, Tab
+    from assistant.integrations.sheets import EMAIL_SUBJECT, HEADERS, SheetsError, SheetStatus, Tab
     from assistant.jobs.store import JobsStateError, load_jobs
 
     bad = "FAIL" if prefs.jobs.enabled else "WARN"  # a problem only matters once jobs are on
@@ -264,6 +264,8 @@ def _sheet_line(data_dir: Path, prefs, access) -> str:
     missing = [f"{tab.value}: {h}" for tab in Tab for h in HEADERS[tab] if h not in header.get(tab, [])]
     if missing:
         return f"{bad}  Job sheet: column(s) renamed or deleted: {', '.join(missing)}; rename them back"
+    if EMAIL_SUBJECT not in header.get(Tab.applications, []):
+        return "WARN  Job sheet: found, not in the trash; the Applications tab has no Email subject column: run `assistant jobs setup --upgrade`"
     return "OK    Job sheet: found, not in the trash, both tabs and all columns present"
 
 
@@ -1277,8 +1279,12 @@ SHEET_URL = "https://docs.google.com/spreadsheets/d/{}/edit"
 
 
 @jobs_app.command("setup")
-def jobs_setup(new: bool = typer.Option(False, "--new", help="Create a new sheet even though one is set up (asks first; the old one is left as it is).")) -> None:
-    """Create the job tracker sheet in your Drive (FR-51). Never deletes, trashes or changes another file."""
+def jobs_setup(
+    new: bool = typer.Option(False, "--new", help="Create a new sheet even though one is set up (asks first; the old one is left as it is)."),
+    upgrade: bool = typer.Option(False, "--upgrade", help="Add the Email subject column to the Applications tab of your sheet (asks first)."),
+) -> None:
+    """Create the job tracker sheet in your Drive (FR-51), or add new columns to it (--upgrade, M19). Never deletes,
+    trashes or changes another file."""
     from assistant.integrations.sheets import SheetCreateIncomplete, SheetsError
     from assistant.jobs.store import JobsStateError, load_jobs, save_jobs
 
@@ -1293,12 +1299,17 @@ def jobs_setup(new: bool = typer.Option(False, "--new", help="Create a new sheet
     if not start.jobs_scopes:
         raise _fail(["The Google login doesn't include Gmail and Drive access (gmail.readonly, drive.file); run `assistant auth google` "
                      "and tick every box. Nothing was created."])  # fmt: skip
+    if new and upgrade:
+        raise _fail(["Use --new or --upgrade, not both. Nothing was changed."])
     if not interactive():
         raise _fail(["`jobs setup` runs in a terminal only. Nothing was created."])
     try:
         jobs = load_jobs(data_dir)
     except JobsStateError as e:
         raise _fail([f"jobs.json: {p}" for p in e.problems]) from None
+    if upgrade:
+        _jobs_upgrade(data_dir, prefs, jobs)
+        return
     if jobs.spreadsheet_id is not None:
         if not new:
             raise _fail([f"A job sheet is already set up: {SHEET_URL.format(jobs.spreadsheet_id)}",
@@ -1327,6 +1338,42 @@ def jobs_setup(new: bool = typer.Option(False, "--new", help="Create a new sheet
         log.event("jobs_setup", status="new" if new else "created")
     typer.echo(f"Created the job tracker sheet: {SHEET_URL.format(made.spreadsheet_id)}")
     typer.echo("Saved its ID in data/jobs.json. Jobs stay off until you turn them on (M18 step 7).")
+
+
+def _jobs_upgrade(data_dir: Path, prefs: Preferences, jobs) -> None:
+    """M19 step 2 (PRD FR-70, §14.9 P8): add the Email subject column to the stored sheet, asked first."""
+    from assistant.integrations.sheets import SheetsError, SheetStatus
+
+    if jobs.spreadsheet_id is None:
+        raise _fail(["No job sheet is set up yet; run `assistant jobs setup` (a new sheet already has every column). Nothing was changed."])
+    client = sheets_client(data_dir)
+    try:
+        status = client.status(jobs.spreadsheet_id)
+    except SheetsError as e:
+        raise _fail([f"The sheet couldn't be checked ({e}). Nothing was changed."]) from None
+    if status is not SheetStatus.ok:
+        raise _fail([f"The sheet can't be used ({status.value}). Nothing was changed."])
+    if not typer.confirm("Add the Email subject column to the Applications tab of your job sheet?", default=False):
+        typer.echo("Nothing was changed.")
+        return
+    with RunLog(data_dir, "jobs.setup", prefs.tz) as log:
+        try:
+            with run_lock(data_dir):
+                added = client.upgrade(jobs.spreadsheet_id)
+        except RunLockedError as e:
+            log.error(e)
+            raise _fail([str(e), "Nothing was changed."]) from None
+        except SheetsError as e:
+            log.event("jobs_setup", status="upgrade_failed", error_code=str(e))
+            if str(e) == "formatting_failed":
+                raise _fail(["The Email subject header was added, but it couldn't be made bold or green; the column works anyway."]) from None
+            raise _fail([f"The column couldn't be added ({e}). Nothing was changed."]) from None
+        log.event("jobs_setup", status="upgraded" if added else "already_upgraded")
+    if added:
+        typer.echo("Added the Email subject column to the Applications tab (bold header, green for Action needed rows).")
+        typer.echo("Existing rows stay blank; each job's next email fills it.")
+    else:
+        typer.echo("The Applications tab already has an Email subject column. Nothing was changed.")
 
 
 # --- jobs backfill (PRD FR-60, ARCHITECTURE §14.5, M18 step 4) --------------------------------------------

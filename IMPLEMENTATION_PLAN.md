@@ -355,7 +355,7 @@ Seven consecutive real 8 AM runs, each producing a brief, a notification and cor
 - **Order:** step 2 (Email subject) first (the M18 backfill finished 2026-11-30, so existing rows stay blank and new emails fill it); the reminder steps next; M18 step 7's live run and step 8 follow on the new job rules.
 - **Built, in steps (each stops for review):**
   1. **Docs** (2026-11-30): PRD §14, ARCHITECTURE §15, EVALS §12, this plan. No code.
-  2. **Email subject column on fakes**, then **live:** `jobs setup --upgrade` on my sheet (ask first), browser check.
+  2. **Email subject column on fakes**, then **live:** `jobs setup --upgrade` on my sheet (ask first), browser check. *Built on fakes 2026-11-30 (ARCHITECTURE §15.5): 21 new tests, 13/13 breakage checks caught; also fixed a flaky step 4 log test (a random run ID could contain the checked ID prefix).*
   3. **Dates and deadline reminders on fakes:** `deadline_from_line`, the plan builder, task-command reconciles, preferences.
   4. **Reminder-time checks, job check and launchd on fakes:** `check due`, `check jobs`, the per-time checks LaunchAgent; remove the urgent re-checks and the 10:00/16:00 job reminders.
   5. **Switch-over live** (ask first): `schedule install`, the first run (FR-71), `doctor`, then a few days of checks against the log (counts only).

@@ -671,3 +671,73 @@ def test_split_halves_keep_date_order_so_updates_find_their_rows(tmp_path):
     hooli = next(r for r in w.apps() if r["Company"] == "Hooli")
     assert hooli["Date applied"] == "2026-11-11" and hooli["Application status"] == "Closed"
     assert out.counts.reviews == 1  # only the poison email
+
+
+# --- M19 step 2: Email subject (PRD FR-70) -------------------------------------------------------------------------
+
+
+def _with_subject_column():
+    from assistant.integrations.sheets import CREATE_HEADERS
+
+    return FakeSheets(header={t: list(CREATE_HEADERS[t]) for t in Tab})
+
+
+def test_email_subject_is_the_latest_emails_subject_from_the_header(tmp_path):
+    w = World(tmp_path, sheet=_with_subject_column(), last_read=TWO_WEEKS)
+    w.run(BASE_RESULTS)
+    apps = {r["Company"]: r for r in w.apps()}
+    assert apps["Hooli"]["Email subject"] == "Update: UX Designer"  # closure (11-16) after the application (11-11)
+    assert apps["Acme Corp"]["Email subject"] == "Update on your Acme Corp application"  # rejection after the application
+    assert apps["Umbrella"]["Email subject"].startswith("Next step: online assessment")  # action request
+    assert all("Email subject" not in r for r in w.direct()) or all(r.get("Email subject", "") == "" for r in w.direct())  # Tab 2 unchanged
+
+
+def test_email_subject_on_an_existing_row_is_updated_by_a_later_email(tmp_path):
+    """A row from an earlier run (blank Email subject, like every row from before the column) gets the subject
+    of the next email for that job, as one changed cell."""
+    from assistant.integrations.sheets import CREATE_HEADERS, ROW_ID
+    from assistant.jobs.store import JobRow
+
+    hooli = {"Date applied": "2026-11-11", "Job title": "UX Designer", "Company": "Hooli", "Application status": "Applied", ROW_ID: "r-000001"}
+    sheet = FakeSheets.from_rows([hooli], header={t: list(CREATE_HEADERS[t]) for t in Tab})
+    state = JobsState(spreadsheet_id=SHEET_ID, tabs={Tab.applications: 0, Tab.direct: 1}, rows={"r-000001": JobRow(tab=Tab.applications, origin=RowOrigin.backfill)})
+    msgs = [m for i, m in enumerate(load_mailbox("mail_base")) if i == 8]  # Hooli's closure only
+    w = World(tmp_path, msgs, sheet=sheet, jobs=state, last_read=TWO_WEEKS)
+    w.run({0: BASE_RESULTS[8]})
+    (row,) = w.apps()
+    assert row["Application status"] == "Closed" and row["Email subject"] == "Update: UX Designer" and row["Date applied"] == "2026-11-11"
+    (write,) = w.sheets.writes()
+    assert write[2:] == (2, 0)  # two changed cells (status, Email subject), no new row
+
+
+def test_email_subject_keeps_formula_looking_text_as_text(tmp_path):
+    msgs = load_mailbox("mail_base")
+    msgs[0] = {**msgs[0], "subject": "=HYPERLINK(\"x\") Thank you for applying"}
+    w = World(tmp_path, msgs, sheet=_with_subject_column(), last_read=TWO_WEEKS)
+    w.run({0: BASE_RESULTS[0]})
+    (acme,) = [r for r in w.apps() if r["Company"] == "Acme Corp"]
+    assert acme["Email subject"].startswith("'=HYPERLINK") and w.sheets.value_inputs == ["RAW"]
+
+
+def test_without_the_column_nothing_breaks_and_nothing_is_written_to_it(tmp_path):
+    w = World(tmp_path, last_read=TWO_WEEKS)  # a sheet made before the column existed (like mine)
+    out = w.run(BASE_RESULTS)
+    assert out.reason is None and len(w.apps()) == 6 and "Email subject" not in w.sheets.header[Tab.applications]
+
+
+def test_only_changed_email_subject_cells_are_written(tmp_path):
+    w = World(tmp_path, sheet=_with_subject_column(), last_read=TWO_WEEKS)
+    w.run({i: BASE_RESULTS[i] for i in range(6)})
+    w.sheets.calls.clear()
+    out = w.run({}, now=w.now + timedelta(minutes=5))
+    assert out.reason is None and w.sheets.writes() == []  # nothing new: no write at all
+
+
+def test_an_interview_email_sets_email_subject(tmp_path):
+    msgs = load_mailbox("mail_base")
+    w = World(tmp_path, msgs, sheet=_with_subject_column(), last_read=TWO_WEEKS)
+    results = {4: BASE_RESULTS[4], 8: {"kind": "interview", "company": "Hooli", "job_title": "UX Designer"}}  # Hooli's 11-16 email read as an invite
+    out = w.run(results)
+    hooli = next(r for r in w.apps() if r["Company"] == "Hooli")
+    assert out.counts.interviews == 1 and hooli["Email subject"] == "Update: UX Designer" and hooli["Application status"] == "Applied"
+

@@ -21,8 +21,10 @@ from assistant.integrations.sheets import (
     COMPANY,
     DATE_APPLIED,
     DATE_RECEIVED,
+    EMAIL_SUBJECT,
     HEADERS,
     JOB_ID,
+    OPTIONAL_HEADERS,
     JOB_TITLE,
     MY_ACTION,
     ROW_ID,
@@ -244,7 +246,7 @@ class Row:
     tab: Tab
     row_id: str
     sheet_row: int | None  # None for a row this run appends
-    cells: dict[str, str]  # the tab's HEADERS only
+    cells: dict[str, str]  # the tab's HEADERS, plus optional columns the sheet has (Email subject)
     original: dict[str, str] = field(default_factory=dict)  # as read (empty for a new row)
 
     def get(self, header: str) -> str:
@@ -256,6 +258,10 @@ class Rows:
     rows: list[Row] = field(default_factory=list)
     assigned: int = 0  # hand-added rows that got a row ID this run
     dropped: int = 0  # rows in jobs.json no longer in the sheet (I deleted them)
+    optional: dict[Tab, tuple[str, ...]] = field(default_factory=dict)  # optional columns the sheet has (M19: Email subject)
+
+    def columns(self, tab: Tab) -> tuple[str, ...]:
+        return HEADERS[tab] + self.optional.get(tab, ())
 
     def tab(self, tab: Tab) -> list[Row]:
         return [r for r in self.rows if r.tab is tab]
@@ -271,8 +277,9 @@ def parse_sheet(read: SheetRead, jobs: JobsState) -> Rows:
     if missing:
         raise SheetLayoutError(missing)
     out, seen = Rows(), set()
+    out.optional = {tab: tuple(h for h in OPTIONAL_HEADERS[tab] if h in read.header.get(tab, [])) for tab in Tab}
     for tab in Tab:
-        index = {h: read.header[tab].index(h) for h in HEADERS[tab]}
+        index = {h: read.header[tab].index(h) for h in out.columns(tab)}
         for n, values in enumerate(read.rows.get(tab, []), start=2):
             cells = {h: (values[i] if i < len(values) else "") for h, i in index.items()}
             if not any(v.strip() for v in cells.values()):
@@ -341,6 +348,12 @@ class Tracker:
         self.jobs.rows[rid] = JobRow(tab=tab, origin=self.origin, **meta)
         return row
 
+    def _subject(self, row: Row, email: Email) -> None:
+        """FR-70: the latest email's subject for this job, from its header (never Claude), when the sheet has the column.
+        Emails are applied oldest first, so the latest one wins."""
+        if EMAIL_SUBJECT in self.rows.optional.get(Tab.applications, ()):
+            row.cells[EMAIL_SUBJECT] = cell_text(email.headers.subject)
+
     def _ask(self, row: Row, email: Email, deadline: date | datetime | None) -> None:
         meta = self.jobs.rows[row.row_id]
         self.jobs.rows[row.row_id] = meta.model_copy(update={"action_since": self._day(email), "deadline": deadline})
@@ -380,6 +393,7 @@ class Tracker:
             JOB_ID: cell_text(r.job_id), JOB_TITLE: cell_text(r.job_title), COMPANY: cell_text(r.company),
             STATUS: ACTION_NEEDED, COMMENT: PREVIOUSLY_FINAL,
         })
+        self._subject(row, email)
         self._ask(row, email, c.deadline)
         self.counts.checks += 1
         self.events.append(("check", row.row_id))
@@ -435,10 +449,11 @@ class Tracker:
         if self._matches(r.company or "", r.job_title, r.job_id):
             self.counts.duplicates += 1  # merged (FR-54), or already written before a crash
             return
-        self._new_row(Tab.applications, {
+        row = self._new_row(Tab.applications, {
             JOB_ID: cell_text(r.job_id), DATE_APPLIED: self._day(email).isoformat(), JOB_TITLE: cell_text(r.job_title),
             COMPANY: cell_text(r.company), STATUS: APPLIED, COMMENT: cell_text(r.comment, COMMENT_MAX),
         })
+        self._subject(row, email)
         self.counts.applications += 1
         self.events.append(("application", self.rows.rows[-1].row_id))
 
@@ -455,6 +470,7 @@ class Tracker:
             self.counts.final_ignored += 1
         else:
             row.cells[COMMENT] = INTERVIEW
+            self._subject(row, email)
             self.counts.interviews += 1
             self.events.append(("interview", row.row_id))
 
@@ -471,6 +487,7 @@ class Tracker:
             fresh = True
         else:
             fresh = False
+        self._subject(row, email)
         if r.kind is JobKind.rejection:
             row.cells[STATUS] = REJECTED
             row.cells[COMMENT] = NO_MATCH if fresh else cell_text(r.comment or NOT_STATED, COMMENT_MAX)
@@ -531,7 +548,7 @@ class Tracker:
                 values = {h: v for h, v in row.cells.items() if v and (h != MY_ACTION or v == TO_DO)}
                 appends.append(RowAppend(row.tab, values))
                 continue
-            for h in HEADERS[row.tab]:
+            for h in self.rows.columns(row.tab):
                 new, old = row.cells.get(h, ""), row.original.get(h, "")
                 if new == old or (h == MY_ACTION and new != TO_DO):
                     continue

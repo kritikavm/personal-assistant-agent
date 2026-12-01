@@ -739,3 +739,10 @@ Implements PRD §14 (FR-63–FR-71), with PRD §14.9 P1–P10 as decided 2026-11
 - The 16:00 job check reads the sheet with the existing token (`drive.file`); no new scope.
 - Each reminder-time check reads the notes (the S-22 permission already granted); it sends nothing anywhere.
 
+### 15.5 Step 2 build (2026-11-30, the Email subject column on fakes)
+
+- `EMAIL_SUBJECT`, `OPTIONAL_HEADERS` and `CREATE_HEADERS` in `integrations/sheets.py`: a new sheet gets Email subject as the last column (after the hidden Row ID), green rule over all 9 columns. `parse_sheet` records which optional columns the sheet has (`Rows.optional`); the layout check never requires them.
+- The tracker writes Email subject (`cell_text` of the email's Subject header) on a new application row, every update (rejection, closure, action request, check row) and an interview; emails go oldest first, so the latest wins. Changed cells only.
+- `GoogleSheetsClient.upgrade()`: tab found by its saved sheetId; returns False if the column is there; refuses before writing if Application status is missing, the tab is missing or the grid has no empty column; writes the header in the first empty column of row 1 (RAW), then one `spreadsheets.batchUpdate` (bold header cell; a green rule for that column using Application status where it is now). A formatting failure is reported; the header stays and the column works.
+- `assistant jobs setup --upgrade`: needs both jobs scopes, a terminal, a set-up sheet that isn't trashed; asks `[y/N]`; run lock; log status only. `doctor` warns while the column is missing.
+- The fake sheet now refuses a write to a column it doesn't have, like the real client.

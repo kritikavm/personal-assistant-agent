@@ -69,7 +69,7 @@ def test_raw_is_the_only_value_input_and_no_user_entered():
     sheets = (SRC / "integrations" / "sheets.py").read_text()
     assert 'VALUE_INPUT = "RAW"' in sheets
     # every values write names VALUE_INPUT
-    assert sheets.count(".values().batchUpdate(") == sheets.count('body={"valueInputOption": VALUE_INPUT') == 1
+    assert sheets.count(".values().batchUpdate(") == sheets.count('body={"valueInputOption": VALUE_INPUT') == 2  # write(), and upgrade()'s header cell
     assert not re.search(r"\.values\(\)\s*\.\s*append\(", sheets) and "insertDataOption" not in sheets and "INSERT_ROWS" not in sheets  # rows are never inserted (fix 2026-11-30)
 
 
@@ -79,7 +79,7 @@ def test_sheets_client_has_no_delete_or_share():
     from assistant.integrations.sheets import GoogleSheetsClient
 
     public = {n for n in dir(GoogleSheetsClient) if not n.startswith("_") and callable(getattr(GoogleSheetsClient, n))}
-    assert public == {"status", "read", "write", "headers", "create"}
+    assert public == {"status", "read", "write", "headers", "create", "upgrade"}
 
 
 def test_no_drive_call_other_than_trashed():
@@ -107,13 +107,17 @@ def test_only_the_listed_sheets_calls_exist():
     values = set(re.findall(r"\.values\(\)\.(\w+)\(", sheets))
     assert spread == {"create", "get", "batchUpdate", "values"} and values == {"batchGet", "batchUpdate"}
     assert "values().clear" not in sheets and "batchClear" not in sheets and "deleteSheet" not in sheets and "deleteDimension" not in sheets
-    # the formatting batchUpdate (not values) appears once, inside create(), on the sheet it just made
-    create = sheets[sheets.index("    def create("):]
-    assert len(re.findall(r"\.spreadsheets\(\)\.batchUpdate\(", sheets)) == 1
-    assert ".spreadsheets().batchUpdate(spreadsheetId=sid," in create
+    # the formatting batchUpdate (not values) appears twice: in create() on the sheet it just made, and in
+    # upgrade() on the stored sheet (M19 step 2, PRD §14.9 P8); nowhere else
+    create = sheets[sheets.index("    def create("):sheets.index("    def upgrade(")]
+    upgrade = sheets[sheets.index("    def upgrade("):]
+    assert len(re.findall(r"\.spreadsheets\(\)\.batchUpdate\(", sheets)) == 2
+    assert create.count(".spreadsheets().batchUpdate(spreadsheetId=sid,") == 1 and upgrade.count(".spreadsheets().batchUpdate(spreadsheetId=spreadsheet_id,") == 1
+    kinds = set(re.findall(r'\{"(\w+)": \{', upgrade))
+    assert {"repeatCell", "addConditionalFormatRule"} <= kinds and not kinds & {"deleteDimension", "insertDimension", "deleteSheet", "addSheet", "updateSheetProperties", "deleteConditionalFormatRule", "updateConditionalFormatRule"}
     # spreadsheets.get only with the tab-ID/title fields mask (never grid data)
     assert sheets.count(".spreadsheets().get(") == 1
-    assert 'spreadsheetId=spreadsheet_id, fields="sheets.properties(sheetId,title,gridProperties.rowCount)"))' in sheets
+    assert 'spreadsheetId=spreadsheet_id, fields="sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))"))' in sheets
     assert "includeGridData" not in sheets
 
 

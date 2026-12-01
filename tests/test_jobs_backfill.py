@@ -166,8 +166,10 @@ def test_the_log_holds_counts_only(tmp_path):
     text = "".join(p.read_text() for p in (w.data / "logs").glob("*.jsonl"))
     line = next(json.loads(x) for x in text.splitlines() if '"jobs_backfill"' in x)
     assert line["status"] == "done" and line["sessions"] == 2 and line["emails"] == 25 and line["rows_new"] == 25 and line["left"] == 0
-    for word in ("Company", "Analyst", "Application received", "co1.example", "bf0"):
+    for word in ("Company", "Analyst", "Application received", "co1.example"):
         assert word not in text
+    # full Gmail IDs, not a prefix: the random 32-hex run ID can contain "bf0" (a flaky check, fixed 2026-11-30)
+    assert not any(m["gmail_id"] in text or m["thread_id"] in text for m in w.messages)
 
 
 # --- CLI ------------------------------------------------------------------------------------------------

@@ -56,14 +56,18 @@ class FakeSheets:
         self.value_inputs.append(value_input)
         if self.fail_write:
             raise SheetsError("write")
-        for c in cells:
+        for c in cells:  # like the real client: a column the sheet doesn't have stops the write
             assert isinstance(c.value, str)
+            if c.column not in self.header[c.tab]:
+                raise SheetsError("column_missing")
             col = self.header[c.tab].index(c.column)
             row = self.tabs[c.tab][c.row - 2]
             row.extend([""] * (col + 1 - len(row)))
             row[col] = c.value
         for a in appends:
             assert all(isinstance(v, str) for v in a.values.values())
+            if set(a.values) - set(self.header[a.tab]):
+                raise SheetsError("column_missing")
             self.tabs[a.tab].append([a.values.get(h, "") for h in self.header[a.tab]])
         if self.after_write:
             self.after_write(self)

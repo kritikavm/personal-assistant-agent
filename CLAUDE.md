@@ -109,7 +109,8 @@ A local personal assistant agent for one user on one Mac, built with the Claude 
 - Backfill rerun stopped again on the same batch (`no_proposal`: two `get_job_emails` calls, no submit). Fixes: session end codes and reply size logged, batches capped at 40,000 characters, failed batches split and retried (6 failed retries per batch), leftovers become review rows; usage-type failures never retried. Layer A 1624, 10/10 breakage checks.
 - Backfill **done** 2026-11-30 21:57 (user ran it after the batch fixes): 167 emails, 10 sessions, batches 15–20 emails / 39–45k chars, no retries, 22 new rows, 2 updated, 0 not understood.
 - **M19 · Reminder rules v3 + Email subject column** designed 2026-11-30 (PRD §14, ARCHITECTURE §15, EVALS §12, SECURITY §15, IMPLEMENTATION_PLAN M19); P1–P10 decided (P6 changed: a check at each reminder's time, no sync; P5 replaced).
-- Next: M19 step 2 (Email subject on fakes) → review → live upgrade → M19 steps 3–5 · demo video (`docs/demo.md`, fixtures only) · 7-day live validation (`docs/validation.md`) · full eval rerun (M16, 72 sessions; ask first) · CI (pytest + gitleaks on GitHub Actions). Marker format is a Phase 2 item (PRD §11).
+- M19 docs committed `76270db`. Step 2 (Email subject column on fakes) built, not committed: optional column, written on new rows/updates/interviews from headers, `jobs setup --upgrade`, `doctor` warn; Layer A 1645, 13/13 breakage checks; flaky step 4 log test fixed.
+- Next: review step 2 → commit → live `jobs setup --upgrade` (ask first) → browser check → M19 steps 3–5 · demo video (`docs/demo.md`, fixtures only) · 7-day live validation (`docs/validation.md`) · full eval rerun (M16, 72 sessions; ask first) · CI (pytest + gitleaks on GitHub Actions). Marker format is a Phase 2 item (PRD §11).
 
 ## Open issues / verify during build
 

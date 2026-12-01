@@ -38,6 +38,10 @@ HEADERS = {
     Tab.applications: (JOB_ID, DATE_APPLIED, JOB_TITLE, COMPANY, STATUS, COMMENT, MY_ACTION, ROW_ID),
     Tab.direct: (SENDER, SUBJECT, DATE_RECEIVED, COMMENT, MY_ACTION, ROW_ID),
 }
+# M19 step 2 (PRD FR-70): written when present, never required, so a sheet made before it keeps working.
+EMAIL_SUBJECT = "Email subject"
+OPTIONAL_HEADERS = {Tab.applications: (EMAIL_SUBJECT,), Tab.direct: ()}
+CREATE_HEADERS = {t: HEADERS[t] + OPTIONAL_HEADERS[t] for t in Tab}  # a new sheet gets every column, Email subject last
 
 STATUSES = ("Applied", "Action needed", "Rejected", "Closed")  # dropdown (FR-53)
 MY_ACTIONS = ("To do", "In progress", "Done")  # dropdown (FR-57)
@@ -197,15 +201,18 @@ class GoogleSheetsClient:
             raise SheetsError(e.__class__.__name__) from None
         return SheetStatus.trashed if meta.get("trashed") else SheetStatus.ok
 
-    def _meta(self, spreadsheet_id: str) -> dict[Tab, tuple[str, int]]:
-        """Each saved tab's current title and row count (the grid size, used rows or not)."""
+    def _meta(self, spreadsheet_id: str) -> dict[Tab, tuple[str, int, int]]:
+        """Each saved tab's current title, row count and column count (the grid size, used or not)."""
         meta = self._run(lambda: self._api("sheets").spreadsheets().get(
-            spreadsheetId=spreadsheet_id, fields="sheets.properties(sheetId,title,gridProperties.rowCount)"))  # fmt: skip
-        by_id = {p["sheetId"]: (p["title"], int(p.get("gridProperties", {}).get("rowCount", 0))) for p in (s["properties"] for s in meta.get("sheets", []))}
+            spreadsheetId=spreadsheet_id, fields="sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))"))  # fmt: skip
+        by_id = {}
+        for p in (s["properties"] for s in meta.get("sheets", [])):
+            grid = p.get("gridProperties", {})
+            by_id[p["sheetId"]] = (p["title"], int(grid.get("rowCount", 0)), int(grid.get("columnCount", 0)))
         return {tab: by_id[sid] for tab, sid in self.tabs.items() if sid in by_id}
 
     def _titles(self, spreadsheet_id: str) -> dict[Tab, str]:
-        return {t: title for t, (title, _) in self._meta(spreadsheet_id).items()}
+        return {t: m[0] for t, m in self._meta(spreadsheet_id).items()}
 
     def _get(self, spreadsheet_id: str, titles: dict[Tab, str], suffix: str = "") -> dict[Tab, list[list[str]]]:
         order = [t for t in Tab if t in titles]
@@ -234,7 +241,7 @@ class GoogleSheetsClient:
         if not cells and not appends:
             return
         meta = self._meta(spreadsheet_id)
-        titles = {t: title for t, (title, _) in meta.items()}
+        titles = {t: m[0] for t, m in meta.items()}
         tables = self._get(spreadsheet_id, titles)
         header = {t: (v[0] if v else []) for t, v in tables.items()}
 
@@ -263,7 +270,7 @@ class GoogleSheetsClient:
         dropdowns (other values warned about, not rejected; decided 2026-11-30) and the green rule (Q12)."""
         sheets = []
         for i, tab in enumerate(Tab):
-            heads = HEADERS[tab]
+            heads = CREATE_HEADERS[tab]
             sheets.append({
                 "properties": {"sheetId": i, "title": TAB_TITLES[tab], "index": i, "gridProperties": {"frozenRowCount": 1}},
                 "data": [{"startRow": 0, "startColumn": 0,
@@ -286,7 +293,7 @@ class GoogleSheetsClient:
             }})  # fmt: skip
         status_col = column_letter(HEADERS[Tab.applications].index(STATUS))
         requests.append({"addConditionalFormatRule": {"index": 0, "rule": {
-            "ranges": [{"sheetId": tabs[Tab.applications], "startRowIndex": 1, "startColumnIndex": 0, "endColumnIndex": len(HEADERS[Tab.applications])}],
+            "ranges": [{"sheetId": tabs[Tab.applications], "startRowIndex": 1, "startColumnIndex": 0, "endColumnIndex": len(CREATE_HEADERS[Tab.applications])}],
             "booleanRule": {"condition": {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": f'=${status_col}2="Action needed"'}]},
                             "format": {"backgroundColor": GREEN}},
         }}})  # fmt: skip
@@ -296,3 +303,40 @@ class GoogleSheetsClient:
             raise SheetCreateIncomplete(sid) from None
         self.tabs = tabs
         return CreatedSheet(sid, tabs)
+
+    def upgrade(self, spreadsheet_id: str) -> bool:
+        """`assistant jobs setup --upgrade` only (M19 step 2, PRD FR-70): add the Email subject column to the
+        Applications tab of the stored sheet. False if it's already there. The header goes in the first empty
+        column of row 1 (`values.batchUpdate`, RAW); then one `spreadsheets.batchUpdate` makes it bold and adds
+        the green rule (Q12) for that column, using the Application status column where it is now."""
+        meta = self._meta(spreadsheet_id)
+        if Tab.applications not in meta:
+            raise SheetsError("tab_missing")
+        title, _, columns = meta[Tab.applications]
+        header = self._get(spreadsheet_id, {Tab.applications: title}, "!1:1").get(Tab.applications, [[]])
+        header = header[0] if header else []
+        if EMAIL_SUBJECT in header:
+            return False
+        if STATUS not in header:
+            raise SheetsError("column_missing")
+        col = len(header)  # batchGet leaves out empty cells at the end of the row
+        if col >= columns:
+            raise SheetsError("no_empty_column")
+        letter = column_letter(col)
+        self._run(lambda: self._api("sheets").spreadsheets().values().batchUpdate(
+            spreadsheetId=spreadsheet_id, body={"valueInputOption": VALUE_INPUT, "data": [{"range": f"{_quote(title)}!{letter}1", "values": [[EMAIL_SUBJECT]]}]}))  # fmt: skip
+        sid, status = self.tabs[Tab.applications], column_letter(header.index(STATUS))
+        requests = [
+            {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 0, "endRowIndex": 1, "startColumnIndex": col, "endColumnIndex": col + 1},
+                            "cell": {"userEnteredFormat": {"textFormat": {"bold": True}}}, "fields": "userEnteredFormat.textFormat.bold"}},
+            {"addConditionalFormatRule": {"index": 0, "rule": {
+                "ranges": [{"sheetId": sid, "startRowIndex": 1, "startColumnIndex": col, "endColumnIndex": col + 1}],
+                "booleanRule": {"condition": {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": f'=${status}2="Action needed"'}]}, "format": {"backgroundColor": GREEN}},
+            }}},
+        ]  # fmt: skip
+        try:
+            self._run(lambda: self._api("sheets").spreadsheets().batchUpdate(spreadsheetId=spreadsheet_id, body={"requests": requests}))
+        except SheetsError:
+            raise SheetsError("formatting_failed") from None
+        return True
+
