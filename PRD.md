@@ -533,7 +533,7 @@ jobs:
 
 ## 14. M19: Reminder rules v3 and the Email subject column
 
-**Status:** designed 2026-11-30 (docs only, not built). §14.9 P1–P10 decided 2026-11-30 (P6 changed by me: a check at each reminder's time, no periodic sync; P5 replaced by it). Once built, this section wins where it differs from §12 and §13; the requirements it replaces are marked in place.
+**Status:** designed 2026-11-30; built and switched on 2026-12-01 (M19 steps 2–5). §14.9 P1–P10 decided 2026-11-30 (P6 changed by me: a check at each reminder's time, no periodic sync; P5 replaced by it). Once built, this section wins where it differs from §12 and §13; the requirements it replaces are marked in place.
 
 ### 14.1 Why
 
