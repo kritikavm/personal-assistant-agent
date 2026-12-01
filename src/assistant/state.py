@@ -40,6 +40,8 @@ class SourceType(StrEnum):
     urgent = "urgent"
     # M18 (ARCHITECTURE §14.3)
     job = "job"
+    # M19 (ARCHITECTURE §15.2): a deadline's one reminder, sent by its reminder-time check
+    deadline = "deadline"
 
 
 class ItemType(StrEnum):
@@ -59,8 +61,9 @@ _ITEM_TYPES = {
     SourceType.urgent: {ItemType.task},
     SourceType.birthday: {ItemType.birthday},
     SourceType.job: {ItemType.job},
+    SourceType.deadline: {ItemType.task},
 }
-JOB_SOURCE_ID = re.compile(r"r-\d{6}:\d{4}-\d{2}-\d{2}:[12]")  # <row_id>:<date>:<slot> (M18, ARCHITECTURE §14.3)
+JOB_SOURCE_ID = re.compile(r"r-\d{6}:\d{4}-\d{2}-\d{2}:[12c]")  # <row_id>:<date>:<slot>; slot c = the M19 16:00 job check
 
 
 class ReminderKind(StrEnum):
@@ -105,7 +108,7 @@ class ReminderRecord(_Strict):
         if self.source_type is SourceType.job and not JOB_SOURCE_ID.fullmatch(self.source_id):
             raise ValueError("a job reminder's source_id must be <row_id>:<date>:<slot>")
         allowed = _ITEM_TYPES.get(self.source_type, set())
-        if self.item_type is None and self.source_type in (SourceType.plan, SourceType.timed, SourceType.urgent, SourceType.job):
+        if self.item_type is None and self.source_type in (SourceType.plan, SourceType.timed, SourceType.urgent, SourceType.job, SourceType.deadline):
             raise ValueError(f"item_type is required for a {self.source_type.value} reminder")
         if self.item_type is not None and self.item_type not in allowed:
             raise ValueError(f"item_type doesn't fit a {self.source_type.value} reminder")
@@ -141,6 +144,13 @@ class InboxLine(_Strict):
         return self
 
 
+class DeadlineSent(_Strict):
+    """M19: a deadline whose reminder was sent (FR-64). A new deadline value for the task gets its own reminder."""
+
+    deadline: date | AwareDatetime
+    sent_on: date
+
+
 class State(_Strict):
     schema_version: Literal[2] = SCHEMA_VERSION
     reminders: dict[str, ReminderRecord] = {}
@@ -148,6 +158,9 @@ class State(_Strict):
     inbox: dict[LineKey, InboxLine] = {}
     pending_removals: list[LineKey] = []  # held back by the mass-removal guard (PRD §12.7 Q2)
     urgent_checks: dict[date, list[time]] = {}  # re-check times already run, by day (FR-41)
+    # M19 (ARCHITECTURE §15.2). Left out of the file while empty, so state.json doesn't change before the switch-over.
+    deadline_sent: dict[str, "DeadlineSent"] = Field(default_factory=dict, exclude_if=lambda v: not v)  # by task ID: one per deadline, ever
+    job_checks: dict[date, list[str]] = Field(default_factory=dict, exclude_if=lambda v: not v)  # 16:00 job checks run, by day: row IDs reminded
 
     @model_validator(mode="after")
     def _keys_match_records(self) -> "State":

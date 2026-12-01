@@ -184,4 +184,7 @@ def test_not_wired_in_yet():
 
     src = Path(__file__).resolve().parents[1] / "src" / "assistant"
     users = [p.name for p in src.rglob("*.py") if "deadline_from_line(" in p.read_text() or "reminder_checks(" in p.read_text()]
-    assert sorted(users) == ["inbox.py", "plan.py"]
+    assert sorted(users) == ["inbox.py", "plan.py", "reminder_check.py"]  # step 4: the checks use them; nothing live does
+    for name in ("flows.reminder_check", "import reminder_check", "refresh_checks(", "render_checks_v3(", "check_deadlines(", "check_jobs("):
+        live = [p.name for p in src.rglob("*.py") if name in p.read_text() and p.name not in ("reminder_check.py", "schedule.py")]
+        assert live == [], (name, live)  # not imported by the CLI, the daily run or the current checks until step 5

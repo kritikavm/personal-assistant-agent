@@ -109,6 +109,8 @@ class Rule(StrEnum):
     urgent_check = "urgent_check"
     job_first = "job_first"  # M18 (FR-58, Q9)
     job_second = "job_second"
+    deadline_check = "deadline_check"  # M19 (FR-64)
+    job_check = "job_check"  # M19 (FR-69)
 
 
 @dataclass(frozen=True)

@@ -389,7 +389,7 @@ def held(*, calendar_ok: bool, tasks_ok: bool, keep_plan: str | None = None) -> 
     """
 
     def keep(r: ReminderRecord) -> bool:
-        if r.source_type is SourceType.urgent:
+        if r.source_type in (SourceType.urgent, SourceType.deadline):  # M19: a check wrote it; the daily run never plans it
             return True
         if r.source_type is SourceType.plan:
             return keep_plan is not None and r.source_id == keep_plan

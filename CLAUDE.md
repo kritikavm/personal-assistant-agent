@@ -112,7 +112,8 @@ A local personal assistant agent for one user on one Mac, built with the Claude 
 - M19 docs committed `76270db`. Step 2 (Email subject column on fakes) built, not committed: optional column, written on new rows/updates/interviews from headers, `jobs setup --upgrade`, `doctor` warn; Layer A 1645, 13/13 breakage checks; flaky step 4 log test fixed.
 - Step 2 committed `8cfc1fd`; live 2026-12-01: `jobs setup --upgrade` done by the user, column checked in the browser, `doctor` Job sheet OK.
 - Step 3 (dates + deadline checks, functions only, not wired in) built 2026-12-01, not committed; Layer A 1729, 16/16 breakage checks.
-- Next: review step 3 → commit → step 4 (reminder-time checks, job check, launchd; on fakes, not switched on) → step 5 switch-over (ask first) · demo video (`docs/demo.md`, fixtures only) · 7-day live validation (`docs/validation.md`) · full eval rerun (M16, 72 sessions; ask first) · CI (pytest + gitleaks on GitHub Actions). Marker format is a Phase 2 item (PRD §11).
+- Step 3 committed `ae7f781`. Step 4 (reminder-time checks, 16:00 job check, per-time launchd schedule; not switched on) built 2026-12-01, not committed; Layer A 1762, 17/17 breakage checks.
+- Next: review step 4 → commit → step 5 switch-over (plan first, ask first) · demo video (`docs/demo.md`, fixtures only) · 7-day live validation (`docs/validation.md`) · full eval rerun (M16, 72 sessions; ask first) · CI (pytest + gitleaks on GitHub Actions). Marker format is a Phase 2 item (PRD §11).
 
 ## Open issues / verify during build
 

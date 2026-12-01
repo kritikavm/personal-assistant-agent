@@ -19,7 +19,7 @@ import plistlib
 import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import time
+from datetime import datetime, time
 from pathlib import Path
 from string import Template
 from xml.sax.saxutils import escape
@@ -74,6 +74,66 @@ def render_checks(times: Sequence[time], data_dir: Path) -> bytes:
     data = Template(CHECKS_TEMPLATE.read_text()).substitute({k: escape(v) for k, v in values.items()} | {"intervals": intervals}).encode()
     plistlib.loads(data)
     return data
+
+
+# --- M19 (ARCHITECTURE §15.1): the per-time checks job. Built in step 4, not installed until the step 5 switch-over.
+
+CHECKS_V3_TEMPLATE = REPO / "launchd" / f"{CHECKS_LABEL}.v3.plist.template"  # same label: it replaces the urgent-checks job
+_DATED = ("        <dict>\n            <key>Month</key>\n            <integer>{mo}</integer>\n            <key>Day</key>\n            <integer>{d}</integer>\n"
+          "            <key>Hour</key>\n            <integer>{h}</integer>\n            <key>Minute</key>\n            <integer>{m}</integer>\n        </dict>\n")  # fmt: skip
+
+
+def schedule_entries(times: Sequence[datetime], daily: time | None) -> tuple[tuple[int, ...], ...]:
+    """Each launchd entry as numbers: (month, day, hour, minute) for a dated check, (hour, minute) for the daily one.
+    Sorted and unique, so two schedules compare equal exactly when launchd would run them at the same times."""
+    dated = {(t.month, t.day, t.hour, t.minute) for t in times}
+    out = sorted(dated) + ([(daily.hour, daily.minute)] if daily else [])
+    return tuple(out)
+
+
+def render_checks_v3(times: Sequence[datetime], daily: time | None, data_dir: Path) -> bytes:
+    """The checks job for M19: one dated interval per pending deadline check (local times; a dated entry launchd
+    would repeat next year is removed by the next refresh), plus the daily job check. At least one entry."""
+    entries = schedule_entries(times, daily)
+    if not entries:
+        raise ValueError("no check times")
+    intervals = "".join(_DATED.format(mo=e[0], d=e[1], h=e[2], m=e[3]) if len(e) == 4 else _INTERVAL.format(h=e[0], m=e[1]) for e in entries)
+    values = {"label": CHECKS_LABEL, "program": str(PROGRAM), "repo": str(REPO), "stderr": str(data_dir / STDERR_FILE)}
+    data = Template(CHECKS_V3_TEMPLATE.read_text()).substitute({k: escape(v) for k, v in values.items()} | {"intervals": intervals}).encode()
+    plistlib.loads(data)
+    return data
+
+
+def installed_entries(home: Path | None = None) -> tuple[tuple[int, ...], ...] | None:
+    """The installed checks job's entries in `schedule_entries` form, or None if there's none."""
+    path = plist_path(home, CHECKS_LABEL)
+    if not path.exists():
+        return None
+    with path.open("rb") as f:
+        plist = plistlib.load(f)
+    when = plist.get("StartCalendarInterval", [])
+    when = when if isinstance(when, list) else [when]
+    dated = sorted((int(w["Month"]), int(w["Day"]), int(w["Hour"]), int(w["Minute"])) for w in when if "Month" in w)
+    daily = sorted((int(w["Hour"]), int(w["Minute"])) for w in when if "Month" not in w)
+    return tuple(dated) + tuple(daily)
+
+
+def refresh_checks(times: Sequence[datetime], daily: time | None, data_dir: Path, home: Path | None = None, launchctl: Callable | None = None) -> bool:
+    """Rewrite and reload the checks job only when its entries change (no entries: remove it). True if it changed."""
+    launchctl = launchctl or (lambda args: run_launchctl(args))
+    wanted = schedule_entries(times, daily)
+    try:
+        have = installed_entries(home)
+    except Exception:  # noqa: BLE001 - an unreadable plist is rewritten
+        have = None
+    if not wanted:
+        return uninstall(home, launchctl, CHECKS_LABEL)
+    if have == wanted:
+        return False
+    if not PROGRAM.exists():
+        raise ScheduleError(f"{PROGRAM} doesn't exist; run `uv sync` in {REPO} first")
+    _write_and_load(CHECKS_LABEL, render_checks_v3(times, daily, data_dir), data_dir, home, launchctl)
+    return True
 
 
 @dataclass(frozen=True)

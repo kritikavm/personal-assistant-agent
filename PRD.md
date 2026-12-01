@@ -570,7 +570,7 @@ Fewer, more useful reminders: one morning plan with everything, one extra remind
 
 - **FR-69 Only while In progress.** For both tabs (Direct emails, and Applications rows with status Action needed):
   - My action **To do**: no reminders (listed in the plan's "Job actions" group and the brief, as today);
-  - My action **In progress**: a **job check at 16:00** each day (plain code, reads the sheet only: no Gmail, no Claude) creates **one** reminder at 16:01 for each such row that isn't Done; titles as §13.12 Q9 ("Job: <company> - <comment>", "Reply: <sender> - <subject>"), the deadline as due date if there is one;
+  - My action **In progress**: a **job check at 16:00** each day (plain code, reads the sheet only: no Gmail, no Claude) creates **one** reminder about a minute after the check (16:01, or 16:02 if the check starts a few seconds late) for each such row that isn't Done; titles as §13.12 Q9 ("Job: <company> - <comment>", "Reply: <sender name> - <comment>"), the deadline as due date if there is one;
   - **Done**, blank or any other value: no reminders.
   - If the sheet can't be read, no job reminders that day; the next day's check tries again. A check that starts late runs once, and is skipped once quiet hours have started.
   - The 10:00 and 16:00 job reminders and the deadline-based times of Q9 are removed; `jobs.reminders.first` / `second` are retired (`doctor` warns).
