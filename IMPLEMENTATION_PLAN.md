@@ -41,6 +41,7 @@ This plan breaks Phase 1 into small milestones. Each one can be built and tested
 | — | 7-day live check (PRD §10.1) | ✅ | all |
 | M17 | Phase 2: Notes inbox and daily plan reminder | ✅ (once a day) | + Notes |
 | M18 | Phase 3: Gmail job tracker (designed) | ✅ (own `jobs` session) | + Gmail (read-only), + one Google Sheet |
+| M19 | Reminder rules v3 and the Email subject column (designed) | — (plain code) | Notes, Reminders, the Sheet |
 
 ## 3. Milestones
 
@@ -346,6 +347,20 @@ Seven consecutive real 8 AM runs, each producing a brief, a notification and cor
   - put the real excluded senders in `data/preferences.yaml` (never in the repo)
   - run `assistant jobs setup` and keep the sheet open in the browser
 - **Verify:** `uv run pytest` · `uv run python evals/run_evals.py --set jobs` · `uv run assistant doctor` · `uv run assistant jobs backfill --dry-run` · `uv run assistant run now --dry-run`
+
+### M19 · Reminder rules v3 and the Email subject column
+
+- **Goal:** PRD §14: one morning plan, one reminder per deadline (dates read from Notes lines), decided at its own time; no urgent re-checks (the reminder-time checks complete removed lines instead), job reminders only while In progress (a 16:00 check), birthdays unchanged; an Email subject column on Applications.
+- **Decisions:** PRD §14.9 P1–P10, decided 2026-11-30 (P6 changed by me: a check at each reminder's time).
+- **Order:** step 2 (Email subject) first (the M18 backfill finished 2026-11-30, so existing rows stay blank and new emails fill it); the reminder steps next; M18 step 7's live run and step 8 follow on the new job rules.
+- **Built, in steps (each stops for review):**
+  1. **Docs** (2026-11-30): PRD §14, ARCHITECTURE §15, EVALS §12, this plan. No code.
+  2. **Email subject column on fakes**, then **live:** `jobs setup --upgrade` on my sheet (ask first), browser check.
+  3. **Dates and deadline reminders on fakes:** `deadline_from_line`, the plan builder, task-command reconciles, preferences.
+  4. **Reminder-time checks, job check and launchd on fakes:** `check due`, `check jobs`, the per-time checks LaunchAgent; remove the urgent re-checks and the 10:00/16:00 job reminders.
+  5. **Switch-over live** (ask first): `schedule install`, the first run (FR-71), `doctor`, then a few days of checks against the log (counts only).
+- **Installs:** none expected.
+- **Must pass:** Layer A EVALS §12 at 100% plus all earlier tests and safety tests; breakage checks for each step.
 
 ## 4. Decisions (2026-10-10)
 

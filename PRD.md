@@ -288,7 +288,7 @@ Future phases are **planned, not built.**
     - line with no heading: a preferences category only when obvious (anything job-related, e.g. "Indeed" → job); otherwise `other`, shown as **Others**
 
   Claude never sets a deadline, priority or urgency. Code validates every result (S-24); a new line Claude leaves out or gets wrong after the one retry is imported by code with its own text as the title, and as category the cleaned heading if it's under one, otherwise `other`.
-- **FR-33 Urgent and timed (plain code).** Read by code from the line's own text, not by Claude:
+- *M19 (designed 2026-11-30) adds dates, FR-65 (§14.3).* **FR-33 Urgent and timed (plain code).** Read by code from the line's own text, not by Claude:
   - the word **"urgent"** (any case, whole word) → `urgent: true` and priority `high`
   - **"by <time>"** ("by 7 pm", "by 7pm", "by 19:00") → a **timed** task with its deadline at that time on the day the line was first imported. No other date or time words become deadlines (§12.7 Q5).
   - a time without am/pm counts only as a 24-hour time from 13:00 to 23:59 ("by 19:00"); "by 7", "by 7:30" or "by 12:00" sets no deadline, because it could be morning or evening (decided 2026-11-02)
@@ -317,8 +317,8 @@ Replaces the brief item (FR-14 step 2), the meeting, task and extra reminders (F
 
   Which tasks: every open task, except tasks whose deadline is after today (they appear from their due day). Overdue tasks get "(overdue)" after the title. The order is a preferences value (`plan.category_order`).
 - **FR-40a Birthday reminders (kept from Phase 1).** Each birthday in the 7-day window keeps its reminder at 20:00 the evening before (`reminders.birthdays.evening_before`), titled with the event title, computed by code as in Phase 1 (FR-3 detection, quiet hours).
-- **FR-40 Timed reminders.** Each timed task today gets **one** reminder 2 hours before (changed 2026-11-15, option B: calendar events get none) (`reminders.timed_before`, default `120m`), titled as in FR-38. It is skipped if that time has already passed at run time (it's in the plan title anyway). Quiet hours apply (§8 rule).
-- **FR-41 Urgent re-checks (plain code, no Claude).** At **11:00** and **15:00** (`reminders.urgent_checks`), code reads the notes again (no Claude session, no calendar). For each urgent Notes task whose line is still there, it creates a reminder `Urgent: <title>` firing 1 minute later (§12.7 Q8). Lines that are gone are completed as in FR-30. If the notes can't be read, nothing is reminded or completed, and the next check tries again. A check that starts late (Mac asleep) runs once, and is skipped if the next check time or quiet hours have already started.
+- *M19 (designed 2026-11-30) replaces FR-40 with FR-64 (§14.3).* **FR-40 Timed reminders.** Each timed task today gets **one** reminder 2 hours before (changed 2026-11-15, option B: calendar events get none) (`reminders.timed_before`, default `120m`), titled as in FR-38. It is skipped if that time has already passed at run time (it's in the plan title anyway). Quiet hours apply (§8 rule).
+- *M19 (designed 2026-11-30) removes FR-41; FR-67's reminder-time checks do its completion job (§14.4).* **FR-41 Urgent re-checks (plain code, no Claude).** At **11:00** and **15:00** (`reminders.urgent_checks`), code reads the notes again (no Claude session, no calendar). For each urgent Notes task whose line is still there, it creates a reminder `Urgent: <title>` firing 1 minute later (§12.7 Q8). Lines that are gone are completed as in FR-30. If the notes can't be read, nothing is reminded or completed, and the next check tries again. A check that starts late (Mac asleep) runs once, and is skipped if the next check time or quiet hours have already started.
 - **Write-time check (all reminders, added 2026-11-20).** Right before each reminder is written, and again right after, code checks it against the real clock: a Reminders call can stall for minutes while the Mac sleeps (11-17 and 11-18: the plan reminder was written 14–16 minutes after its time). A reminder less than 1 minute ahead moves to now + 1 minute (whole minutes), then out of quiet hours by the §8 rule. It isn't written, or after a write is left as it is, if the move would put today's plan on a later day (the late-run skip) or any other reminder at or after its event, deadline or birthday. The check after a write moves a reminder at most once.
 - **FR-42 Who does what.** Code builds the title, the notes, the order, the timed and birthday reminders and the urgent re-checks. Claude only reads and categorises new lines (FR-32) and writes the brief's summary and focus. **Claude runs once a day**, in the morning run; the re-checks use no Claude usage.
 - **FR-43 Idempotent, tracked in `state.json` only.** As FR-15 and FR-16: a rerun on the same day updates the plan and timed reminders in place, never duplicates them. Reminder IDs are tracked in `state.json` only; reminder notes carry no `[pa:]` marker. The agent still only updates or deletes reminders it tracks.
@@ -437,7 +437,7 @@ I apply for many jobs. Confirmations, rejections, requests for more details and 
 
 ### 13.5 Tabs
 
-- **FR-53 Tab 1, Applications.** Columns: **Job ID** (blank if none), **Date applied**, **Job title**, **Company**, **Application status**, **Comment**, **My action**, **Row ID** (hidden).
+- *M19 (designed 2026-11-30) adds the Email subject column, FR-70 (§14.7).* **FR-53 Tab 1, Applications.** Columns: **Job ID** (blank if none), **Date applied**, **Job title**, **Company**, **Application status**, **Comment**, **My action**, **Row ID** (hidden).
   - Status: **Applied / Action needed / Rejected / Closed**.
   - Comment: short, e.g. "pre-screening", "more details requested", or the rejection reason from the email ("not stated" if none).
   - A new row only when an `application` email arrives (date applied = the email's date). Job alerts and recommendation emails never create a row.
@@ -450,7 +450,7 @@ I apply for many jobs. Confirmations, rejections, requests for more details and 
 ### 13.6 My action and reminders
 
 - **FR-57 My action:** **To do** (set by the agent) / **In progress** / **Done** (set by me). The sheet is the source of truth, not Reminders. The agent reads My action at the start of each run. Blank or any other value: no reminders; the brief lists it as "unknown action" only on rows created after the backfill, never on backfilled rows (Q10, Q11).
-- **FR-58 Job reminders** only when I need to act: an **Action needed** application, or a **direct** email that asks something (not suspicious). No reminder for other updates, and no interview reminders (my calendar covers them; Q6).
+- *M19 (designed 2026-11-30) replaces FR-58 with FR-69 (§14.6).* **FR-58 Job reminders** only when I need to act: an **Action needed** application, or a **direct** email that asks something (not suspicious). No reminder for other updates, and no interview reminders (my calendar covers them; Q6).
   - While My action is To do or In progress: **two reminders each day**, the first at `jobs.reminders.first` and the second at `jobs.reminders.second`. If the email gives a deadline that day, the second is 2 hours before it (`jobs.reminders.deadline_before`). Times: Q9.
   - They come back **every day** until I mark Done. If I delete one but My action isn't Done, it comes back the next day.
   - If I mark Done while a reminder is still in the list, the agent leaves it (I remove it).
@@ -530,3 +530,73 @@ jobs:
 | Q15 | Brief and plan additions (FR-61). | Yes: a "Jobs" section in the brief and a "Job actions" group in the plan notes; nothing in the plan title. |
 | Q16 | Order: M18 vs the M17 open items, the full eval rerun (M16) and the 7-day live check. | The two M17 open items first (small), then M18, then M16 and the 7-day check, so one rerun and one live check cover both. |
 | Q17 | Done mid-day: the 16:00 reminder still fires (your rule: leave it). | Accept. The urgent checks don't read the sheet. |
+
+## 14. M19: Reminder rules v3 and the Email subject column
+
+**Status:** designed 2026-11-30 (docs only, not built). §14.9 P1–P10 decided 2026-11-30 (P6 changed by me: a check at each reminder's time, no periodic sync; P5 replaced by it). Once built, this section wins where it differs from §12 and §13; the requirements it replaces are marked in place.
+
+### 14.1 Why
+
+Fewer, more useful reminders: one morning plan with everything, one extra reminder only for a real deadline, and job reminders only for what I'm actively working on. The urgent re-checks at 11:00 and 15:00 go. Every extra reminder is decided at its own time: if the task is done by then, nothing is sent.
+
+### 14.2 The morning plan
+
+- **FR-63 Today's Plan, unchanged.** The 08:00 run writes one "Today's Plan" reminder with all tasks (FR-38, FR-39). Urgent tasks stay in it as today.
+
+### 14.3 Deadline reminders (replaces FR-40)
+
+- **FR-64 One extra reminder per deadline, ever.** Every open task with a deadline, urgent or not, from Notes or `add`, gets exactly one extra reminder:
+  - **date and time** ("by 8 pm on 2nd December"): on that date, 2 hours before the time (`reminders.timed_before`, default `120m`);
+  - **date, no time** ("by 2nd December"): on that date at **12:00** (`reminders.date_only_at`, new, default `12:00`);
+  - **time, no date** ("by 7 pm"): on the day the line was first imported (Notes) or the day Claude's parse gives (`add`), 2 hours before the time.
+  - Quiet hours apply (§8 rule). The write-time clock check (2026-11-20) applies.
+  - **Decided at its time, not written ahead** (§14.9 P6): a check runs at the reminder time (FR-67). If the task is still open (its Notes line is still in the note; an `add` task isn't done or deleted), it sends the reminder (written firing 1 minute later); if it's done, nothing is sent. An early deadline ("by 9 am") works the same way: its check runs at 07:00 (moved by quiet hours if needed).
+  - **Late** (the Mac was asleep at the check time): the check runs once when it wakes; if the deadline hasn't passed, the reminder is sent then; if it has, nothing (the plan shows the task "(overdue)") (§14.9 P3). The same applies when a task is saved after its reminder time but before its deadline.
+  - **Deadline changed** (`tasks edit`, a confirmed `ask` change): the check moves; still one reminder.
+  - **Title:** the task title with its deadline, e.g. "Remove Sony Liv subscription (by 12:00)"; "Urgent: " in front when the task is urgent.
+- **FR-65 Dates in Notes lines (plain code).** Read by code from the line's own text after "by", together with FR-33's times. Formats in §14.9 P1; year and past dates in P2–P3. A line with a date that isn't one of the formats, or isn't a real date ("31 Nov"), gets no deadline; its words stay in the title. This extends FR-33 and replaces §12.7 Q5's "no date words" rule.
+
+### 14.4 Urgent tasks (replaces FR-41)
+
+- **FR-66 Urgent with no date and no time:** no extra reminder; it's in the morning plan only (title and notes, as today). Urgent with a deadline follows FR-64.
+- **The 11:00 and 15:00 urgent re-checks are removed** (FR-41, §12.7 Q8). `reminders.urgent_checks` is retired (`doctor` warns until the line is deleted).
+- **FR-67 Reminder-time checks (replace the re-checks, §14.9 P6).** No periodic sync. Code schedules a check at each pending reminder time (deadline reminders: 12:00 or 2 hours before; jobs: 16:00 daily, FR-69) and reschedules whenever tasks or deadlines change (the morning run, `run now`, `add`, `tasks edit/done/delete`, a confirmed `ask` change) and after each check. Each check is plain code (no Claude, no calendar): it reads the notes, completes tasks whose lines are gone (FR-30, with the §12.7 Q2 guard), and sends the reminders due at that time only for tasks still open. If the notes can't be read, it sends nothing and completes nothing (an `add` task's reminder doesn't need the notes and is still sent). A check that starts late runs once (FR-64 late rule). A Notes line added after the morning run isn't known until the next run (§12.7 Q14), so it gets no check that day unless `run now` imports it.
+
+### 14.5 Birthdays (unchanged)
+
+- **FR-68 Birthdays:** as FR-40a: one reminder at 20:00 the evening before (`reminders.birthdays.evening_before`), for birthdays found in Google Calendar only (FR-3: `eventType: birthday` events on the listed calendars, the birthdays calendar if listed, or an all-day event with "birthday" in its title), 7-day window, quiet hours. Confirmed against the code 2026-11-30. Notes and tasks never make birthday reminders.
+
+### 14.6 Job reminders (replaces FR-58 and §13.12 Q9)
+
+- **FR-69 Only while In progress.** For both tabs (Direct emails, and Applications rows with status Action needed):
+  - My action **To do**: no reminders (listed in the plan's "Job actions" group and the brief, as today);
+  - My action **In progress**: a **job check at 16:00** each day (plain code, reads the sheet only: no Gmail, no Claude) creates **one** reminder at 16:01 for each such row that isn't Done; titles as §13.12 Q9 ("Job: <company> - <comment>", "Reply: <sender> - <subject>"), the deadline as due date if there is one;
+  - **Done**, blank or any other value: no reminders.
+  - If the sheet can't be read, no job reminders that day; the next day's check tries again. A check that starts late runs once, and is skipped once quiet hours have started.
+  - The 10:00 and 16:00 job reminders and the deadline-based times of Q9 are removed; `jobs.reminders.first` / `second` are retired (`doctor` warns).
+
+### 14.7 Applications: Email subject column (extends FR-53)
+
+- **FR-70 Email subject.** Tab 1 gains an **Email subject** column: the subject of the latest email for that job, from the email's header, plain text, one line, length-capped, with the `'` prefix rule (Q13). Code writes it when it adds a row or applies an update (rejection, closure, action request, interview, check row). Never from Claude.
+  - **Existing sheet (§14.9 P8):** `assistant jobs setup --upgrade` (asks `[y/N]`) adds the header in the first empty column of row 1, bold, and widens the green rule to cover it. Columns are found by header, so nothing else changes. Until then the column is optional: the jobs step skips it and `doctor` warns; it never stops the step.
+  - **Filling:** rows get a subject from the next email for that job on. Existing rows (the backfill finished 2026-11-30) can't be filled from what's stored: `jobs.json` doesn't record which email made or changed which row (S-30), so they stay blank until a new email for that job arrives (§14.9 P9).
+
+### 14.8 Switch-over
+
+- **FR-71** The first run under M19: re-reads each open Notes task's line once and sets a deadline from it where FR-65 now finds one (dates as of the line's first import; §14.9 P7); deletes the future timed reminders written under the old rules; schedules the reminder-time checks and the 16:00 job check in place of the urgent-checks LaunchAgent (`assistant schedule install`); removes no reminder already fired.
+
+### 14.9 Decisions (2026-11-30)
+
+| # | Question | Answer |
+|---|---|---|
+| P1 | Which date formats? | **Decided:** day and month name, in English, after "by": "2 Dec", "2 December", "2nd December", "2nd of December", "Dec 2", "December 2", "Dec 2nd", any case, full or short month names (incl. "Sept"), an optional 4-digit year ("2 Dec 2026", "Dec 2, 2026"). With a time: "by 8 pm on 2nd December", "by 2nd December at 8 pm", "by 2 Dec 20:00". **Not** read (no deadline, words stay in the title): numeric dates ("2/12": day or month first is ambiguous), weekdays ("by Friday"), "tomorrow", "next week", "end of month". |
+| P2 | A date with no year. | **Decided:** this year's date if it's no more than 30 days before the day the line was first imported; otherwise next year's. "by 2 Jan" written on 30 Nov → 2 Jan next year; "by 28 Nov" written on 30 Nov → 28 Nov this year (already past, P3). |
+| P3 | A date or time already past. | **Decided:** the task keeps the deadline and shows "(overdue)" in the plan; no extra reminder. If only the reminder time has passed (2 h before) and the deadline hasn't, the reminder fires 1 minute later. |
+| P4 | "by 7 pm" with no date. | **Decided:** the day the line was first imported, as FR-33; for `add`, Claude's parse. |
+| P5 | When is the reminder written? | ~~When the task is saved, even days ahead.~~ **Replaced by P6 (2026-11-30):** nothing is written ahead; the check at the reminder time writes it. |
+| P6 | What replaces the re-checks' job of completing removed lines and cancelling reminders? | **Decided (changed by me, 2026-11-30):** no periodic sync. A check runs at each reminder's time (12:00, 2 hours before, 16:00 for jobs): task still open (line still in the note / row not Done) → send the reminder; done → send nothing. Each check also completes removed lines (FR-30, Q2 guard). FR-67. |
+| P7 | Open Notes tasks imported before M19 (no deadline under the old rules). | **Decided:** re-read their lines once at switch-over (FR-71), dated from each line's first import. |
+| P8 | Adding the Email subject column to the existing sheet. | **Decided:** `jobs setup --upgrade`, asked first; the only other place (besides `create`) where the formatting call `spreadsheets.batchUpdate` is allowed (S-26), on the stored sheet only. |
+| P9 | Filling Email subject for existing rows. | **Decided:** not possible without re-reading those emails with Claude; existing rows stay blank, and each job's next email fills it. (The backfill finished 2026-11-30 before this column existed, so there's no rerun.) |
+| P10 | Job check: one reminder per day or one ever? | **Decided:** one every day at 16:01 for each In progress row, until it's Done. |
+

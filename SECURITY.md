@@ -362,3 +362,8 @@ Email is the most hostile input so far: anyone can send me one. Treated like not
 - ASI03: `gmail.readonly` reads more than needed (Google limit); narrowed by the search, the header check and tests. `drive.file` limits Drive to the one sheet.
 - ASI05 (unexpected code execution): formula injection handled by `RAW` + prefix.
 - §8 kill switch: `jobs.enabled: false`; revoke the app in my Google account.
+
+## 15. M19: Reminder rules v3 (designed, not built)
+
+PRD §14, ARCHITECTURE §15.4. No new scope or permission. Changes: `spreadsheets.batchUpdate` may also run in `jobs setup --upgrade` (asked first, stored sheet only; S-26 codebase test updated); a 16:00 plain-code job reads the sheet; a plain-code check reads the notes at each reminder's time. Neither sends anything to Claude or anywhere else; logs stay counts only.
+

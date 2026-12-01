@@ -493,3 +493,16 @@ A fake mailbox is a JSON list of messages: `{gmail_id, date, category, labels, f
 - **Order:** Layer A and the fakes first (steps 2–4 of the plan); Layer B only after the session flow is built; real Gmail and Drive only after both pass.
 
 *Note (2026-11-30):* a not-understood email now adds a Tab 2 review row. The jobs set's `sheet` counts assume none; a case with a not-understood email will show one more direct row in the M16 full rerun, which is expected.
+
+## 12. M19: Reminder rules v3 (designed, not built)
+
+PRD §14, ARCHITECTURE §15. No prompt changes, so no new Layer B set; Layer A covers it.
+
+- **Dates (FR-65, P1–P2):** every listed format, with and without a year, with times before and after the date; ordinals; invalid dates ("31 Nov", "29 Feb" in a non-leap year); the 30-day year rule at year end (written 30 Dec: "by 2 Jan" → next year, "by 20 Dec" → this year); numeric dates, weekdays and "tomorrow" read as no deadline.
+- **Deadline checks (FR-64, P3):** date and time → a check 2 h before; date only → 12:00; time only → the import day; quiet hours move the check; one reminder per task, ever (a rerun or a repeated check never sends twice; a moved deadline moves the check); late rule; urgent with no deadline → plan only; calendar events → none.
+- **Decided at its time (FR-67, P6):** line still there → sent at now + 1 min; line gone → nothing sent and the task completed; `add` task done → nothing; the Q2 guard still holds removals back; Notes unreadable → no Notes-task reminder, `add` reminders still sent; the launchd schedule has exactly one entry per pending check and changes only when the times change.
+- **Job check (FR-69, P10):** To do → none; In progress → one at 16:01, each day; Done or blank → none; both tabs; sheet unreadable → none; a late check runs once and is skipped in quiet hours; the daily run plans no job reminders.
+- **Email subject (FR-70, P8–P9):** written on new rows and updates from headers only, `'` prefix and cap; column missing → skipped, never a layout error; `upgrade()` touches only the stored sheet, adds the header in the first empty column, widens the rule.
+- **Switch-over (FR-71, P7):** existing open Notes tasks get deadlines from their lines; old `timed:` future reminders deleted; the checks LaunchAgent replaced; retired preference keys warned.
+- **Evals touched:** the daily set's reminder checks and the repeat set are rerun in M16 after M19 (no new sessions for M19 itself).
+

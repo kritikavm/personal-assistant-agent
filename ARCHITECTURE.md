@@ -697,3 +697,45 @@ Order of writes: `tasks.json`, the **sheet**, `jobs.json`, Reminders, `state.jso
 - **After the first real backfill stopped (2026-11-30, `jobs_session_failed` after 10 sessions, 167 left):** (1) the jobs session now logs `session_failed` with its kind (`usage_unavailable`, `step_limit`, `no_proposal`, …) and the failure fields, the `jobs` and `jobs_backfill` events carry it as `error_code`, and the backfill's stop message names it; before, the kind was dropped. (2) `emails` counts only emails from sessions that finished (read and saved); emails fetched but not saved are `unsaved` (logged) and read again next time; before, "300 read" counted 100 fetched in the failed chunk. (3) A backfill that stops early ends its run `partial`, not `ok`.
 - **Review rows for not-understood emails** (my decision, 2026-11-30: never dropped silently): an email whose result is still invalid after the retry, or that Claude left out, gets a Tab 2 row built from its headers only (Sender name, Subject, Date received; Claude's rejected output is never used), Comment `check: not understood`, My action To do (also in the backfill). No open ask is recorded, so it gets **no job reminders** and is never an "unknown action" (my decision: brief only); the brief lists `Check: <sender> - <subject> (not understood; added to Direct emails)`. Not linked to the thread, so it never changes another row and the one-row-per-thread rule is untouched. Emails from a failed session are not included (they're read again). Counted as `not_understood` and in `rows_new`; the log never holds sender or subject. The two not-understood emails from the first backfill can't be recovered (only counts were logged).
 - **One bad batch can't block the step** (after the backfill stopped twice on the same batch with `no_proposal`, 2026-11-30; the session called `get_job_emails` twice and ended without submitting; likely cause, not confirmed: the batch's text was too big for one tool reply): (1) each jobs session logs `jobs_session` (ok) or `session_failed` with `batch_emails`, `chars` (the `get_job_emails` reply size), `turns`, `stop_reason` and `terminal_reason`, codes and counts only. (2) Batches are at most 20 emails **and** 40,000 characters of email text (`BATCH_CHARS`); still at most 5 normal sessions a run (Q5), the rest waits. (3) A batch that fails with `no_proposal`, `malformed_output` or `step_limit` is split in half and retried in place (oldest first, so updates still follow their application), down to single emails; up to 6 failed retries per batch (enough to isolate one bad email in 20; successful retries don't count, so a batch can use about 12 extra sessions at worst); an email that still fails alone, or is left when the budget is spent, becomes a review row. Usage, login, overage, unsafe-session and API errors still stop at once and are never retried (S-8).
+
+## 15. M19: Reminder rules v3 and the Email subject column (designed, not built)
+
+Implements PRD §14 (FR-63–FR-71), with PRD §14.9 P1–P10 as decided 2026-11-30 (P6: a check at each reminder's time, no periodic sync).
+
+### 15.1 Changed components
+
+| Component | Change |
+|---|---|
+| **Notes parsing** (`inbox.py`) | `deadline_from_line(text, first_seen, tz)`: FR-33 times plus FR-65 dates after "by" (P1 formats, P2 year rule). Returns a datetime (date and time), a date (date only), a datetime on `first_seen` (time only) or None. Replaces `timed_deadline`'s "no date words" rule. |
+| **Plan builder** (`plan.py`) | Timed reminders (FR-40) are no longer planned by the daily run. A new `reminder_checks(tasks, prefs, now)` lists each open task's **deadline check** (FR-64): deadline − `timed_before` (datetime) or `date_only_at` on the date (date), quiet hours applied; skipped if the deadline has passed. Calendar events get none. Birthday reminders unchanged (FR-68), still written by the daily run. |
+| **Reconciler** (`planner.py`) | Unchanged for the plan and birthday reminders. A deadline reminder is written by its check (key `deadline:<task_id>`, recorded in `state.json`, so it's never sent twice) and held by the reconciler like job reminders. |
+| **Task commands** (`cli.py`: `tasks done/delete/edit`, `add`, confirmed `ask` changes) | After the task write, the check schedule is recomputed and reloaded (no Reminders write). A task saved after its check time but before its deadline gets its check now (late rule). |
+| **Reminder-time check** (`flows/reminder_check.py`, replaces `flows/urgent_check.py`) | FR-67: `assistant check due`, run by launchd at each scheduled time: read the notes, completions (FR-30, Q2 guard), then for each deadline check due now (or missed, late rule) whose task is still open, write its reminder at now + 1 min; done → nothing. Then recompute and reload the schedule. Notes unreadable → no completions and no Notes-task reminders (an `add` task's reminder is still sent). |
+| **Job check** (`flows/job_check.py`) | FR-69: at 16:00, read the sheet (`status()` then `read()`), one reminder at 16:01 per row with My action In progress (Tab 1 Action needed, Tab 2 open ask); key `job:<row_id>:<date>:check`. No Gmail, no Claude, no `jobs.json` write. `assistant check jobs`. |
+| **Job reminders** (`jobs/reminders.py`) | The 10:00 / 16:00 / deadline times are removed; the daily run plans no job reminders; "Job actions" in the plan still lists To do and In progress rows. |
+| **launchd** (`schedule.py`) | The checks LaunchAgent gets one `StartCalendarInterval` entry (month, day, hour, minute) per pending deadline check in the next 7 days, plus 16:00 daily for `assistant check jobs` when jobs are on. Code rewrites and reloads it (bootout + bootstrap) only when the set of times changes. `state.json` keeps the schedule it last installed, so `doctor` can compare. |
+| **Sheets client** (`integrations/sheets.py`) | `EMAIL_SUBJECT` header, optional in Tab 1 (`OPTIONAL_HEADERS`): written when present, never required by the layout check. `upgrade(spreadsheet_id)`: one `spreadsheets.batchUpdate` on the stored sheet (header cell bold, green rule range widened); the header value itself by `values.batchUpdate` RAW. |
+| **Job rules** (`jobs/rules.py`) | New rows and every update write Email subject from the email's headers (`cell_text`). |
+| **CLI** | `jobs setup --upgrade` (asks `[y/N]`); `doctor`: warns while Email subject is missing, and on the retired `reminders.urgent_checks` / `jobs.reminders.*` keys. |
+| **Preferences** | New `reminders.date_only_at` (default `12:00`); retired `reminders.urgent_checks`, `jobs.reminders.first` / `second`. |
+
+### 15.2 Data and logs
+
+- `state.json`: reminder records with the new source type `deadline` (key `deadline:<task_id>`, at most one per task) and job check keys `job:<row_id>:<date>:check`; the installed check schedule (times only); existing `timed:` records reconciled away at switch-over (future ones deleted, past ones left, as FR-44 did).
+- Logs: counts only (`reminder_check`: due, sent, skipped_done, completed, held; `job_check`: rows, created); never task text, sheet text or subjects.
+
+### 15.3 Failure paths (additions to §8 and §14.7)
+
+| Failure | Behaviour |
+|---|---|
+| Notes unreadable at a check | No completions, no Notes-task reminder at that time (it isn't resent later); `add` tasks' reminders still sent |
+| The LaunchAgent can't be reloaded | `doctor` warns that the installed schedule differs; the next run or task command tries again |
+| Sheet unreadable at the job check | No job reminders that day; `doctor` and the next brief show the reason |
+| Email subject column missing | Skipped; `doctor` warns; the jobs step runs as before |
+
+### 15.4 Security notes
+
+- S-26 widens by one call site: `spreadsheets.batchUpdate` in `upgrade()` as well as `create()`, on the stored sheet only (codebase test updated).
+- The 16:00 job check reads the sheet with the existing token (`drive.file`); no new scope.
+- Each reminder-time check reads the notes (the S-22 permission already granted); it sends nothing anywhere.
+
