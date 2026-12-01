@@ -147,8 +147,7 @@ def test_to_do_only_for_requests_from_the_last_3_days_and_backfilled_blanks_not_
     actions = {row["Company"]: row["My action"] for row in w.apps() if row["Company"].startswith("Ask")}
     assert r.done and actions == {"Ask 1": "To do", "Ask 3": "To do", "Ask 10": ""}
     daily = asyncio.run(run_jobs(w.data, w.prefs, NOW + timedelta(minutes=5), gmail=w.gmail, sheets=w.sheets, classify=w.script({})))
-    assert daily.unknown == [] and {p.source_id.split(":")[0] for p in daily.reminders} == {
-        row["Row ID"] for row in w.apps() if row["Company"] in ("Ask 1", "Ask 3")}  # the next daily run plans them (choice B)
+    assert daily.unknown == [] and daily.reminders == []  # M19 (FR-69): no job reminders from the jobs step; To do rows get none
 
 
 def test_no_sheet_yet_stops_before_reading(tmp_path):

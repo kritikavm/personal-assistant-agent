@@ -30,7 +30,6 @@ from assistant.integrations.sheets import (
 )
 from assistant.jobs.clean import clean_text
 from assistant.jobs.query import build_query, header_check, window_start
-from assistant.jobs.reminders import plan_job_reminders
 from assistant.jobs.rules import Checked, Counts, Email, Row, Rows, SheetLayoutError, Tracker, parse_sheet, sender_rules, unknown_actions
 from assistant.jobs.store import JobsState, JobsStateError, RowOrigin, load_jobs, save_jobs
 from assistant.logging_setup import RunLog
@@ -305,6 +304,6 @@ async def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin, 
     save_jobs(data_dir, jobs)
 
     # 7. Reminders to plan and rows to flag
-    out.reminders = plan_job_reminders(rows, jobs, prefs, now)
+    out.reminders = []  # M19 (FR-69): job reminders come from the 16:00 job check, not the jobs step
     out.unknown = unknown_actions(rows, jobs)
     return out

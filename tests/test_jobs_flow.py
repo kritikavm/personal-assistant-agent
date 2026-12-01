@@ -10,6 +10,7 @@ from assistant.integrations.sheets import HEADERS, VALUE_INPUT, SheetStatus, Tab
 from assistant.jobs import flow as F
 from assistant.jobs.flow import JobsReason
 from assistant.jobs.reminders import job_held
+from assistant.jobs.rules import reminding_rows
 from assistant.jobs.store import JOBS_FILE, JobsState, RowOrigin
 from assistant.logging_setup import RunLog
 from assistant.planner import apply_diff, reconcile
@@ -92,15 +93,11 @@ def test_oldest_first_in_batches_of_twenty(base):
     assert [e.email_id for e in base.last_script.batches[1]] == ["e-001"]  # IDs per batch; Gmail IDs never shown
 
 
-def test_job_reminders_planned_with_due_dates(base):
-    by_row = {}
-    for p in base.outcome.reminders:
-        by_row.setdefault(p.title, []).append(p)
-    assert len(base.outcome.reminders) == 12  # 3 action rows + 3 direct rows, two each
-    umbrella = sorted(by_row["Job: Umbrella - complete online assessment"], key=lambda p: p.fire_at)
-    assert [p.fire_at for p in umbrella] == [datetime(2026, 11, 20, 10, tzinfo=TZ), datetime(2026, 11, 20, 15, tzinfo=TZ)]
-    assert umbrella[0].due == datetime(2026, 11, 20, 17, tzinfo=TZ)
-    assert {p.due for p in by_row["Job: Stark Industries - fill out candidate details form"]} == {date(2026, 11, 23)}
+def test_the_jobs_step_plans_no_job_reminders_but_lists_the_open_asks(base):
+    """M19 (FR-69): the 10:00/16:00 job reminders are gone; To do rows get none, In progress rows get the 16:00 job
+    check (tests/test_reminder_check.py). The plan's "Job actions" group still lists every open ask."""
+    assert base.outcome.reminders == []
+    assert len(reminding_rows(base.outcome.rows, base.outcome.jobs)) == 6  # 3 action rows + 3 direct rows, all To do
 
 
 def test_jobs_json_holds_ids_and_origins_only(base):
@@ -120,7 +117,7 @@ def test_the_log_holds_counts_only(tmp_path):
         w.run(BASE_RESULTS, log=log)
     text = "".join(p.read_text() for p in (w.data / "logs").glob("*.jsonl"))
     (event,) = [json.loads(line) for line in text.splitlines() if json.loads(line).get("event") == "jobs"]
-    assert event["emails"] == 21 and event["rows_new"] == 9 and event["job_reminders"] == 12 and "redacted" not in event
+    assert event["emails"] == 21 and event["rows_new"] == 9 and event["job_reminders"] == 0 and "redacted" not in event  # M19: none from the step
     for m in w.messages:
         assert m["subject"] not in text and m["gmail_id"] not in text
 
@@ -299,41 +296,10 @@ def test_my_action_rules_on_the_seeded_sheet(tmp_path):
     s = load_sheet_states()
     w = World(tmp_path, [], sheet=FakeSheets.from_rows(s["applications"], s["direct"]), jobs=s["jobs"])
     out = w.run({})
-    assert sorted({p.source_id.split(":")[0] for p in out.reminders}) == ["r-000001", "r-000002", "r-000007"]
+    assert out.reminders == [] and sorted(r.row_id for r in reminding_rows(out.rows, out.jobs)) == ["r-000001", "r-000002", "r-000007"]
     assert sorted(r.row_id for r in out.unknown) == ["r-000004", "r-000006"]
     assert out.rows.assigned == 1 and w.jobs().rows["r-000008"].origin is RowOrigin.hand
     assert next(r for r in w.apps() if r["Company"] == "Hand Co")["Row ID"] == "r-000008"
-
-
-def test_reminders_daily_until_done_a_deleted_one_back_next_day_and_done_ones_left(tmp_path):
-    s = load_sheet_states()
-    w = World(tmp_path, [], sheet=FakeSheets.from_rows(s["applications"], s["direct"]), jobs=s["jobs"])
-    rem, state = FakeReminders(), State()
-    P = w.prefs
-
-    def day(now):
-        out = w.run({}, now=now)
-        diff = reconcile(out.reminders, state, now, held=job_held)
-        return apply_diff(diff, rem, state, prefs=P, clock=lambda: now), diff
-
-    first, _ = day(NOW)
-    assert first.created == 6 and {rem.due[c[1]] for c in rem.calls if c[0] == "create"} >= {datetime(2026, 11, 20, 15, tzinfo=TZ), date(2026, 11, 21)}
-    again, diff = day(NOW + timedelta(minutes=5))
-    assert diff.writes == 0  # idempotent within a day
-    deleted = next(k for k in state.reminders if k.startswith("job:r-000001"))
-    rem.delete(state.reminders[deleted].reminder_id)  # I delete one
-    same_day, diff = day(NOW + timedelta(minutes=10))
-    assert diff.writes == 0  # not back the same day
-    col = HEADERS[Tab.applications].index("My action")
-    w.sheets.tabs[Tab.applications][1][col] = "Done"  # r-000002 Done
-    before = set(rem.items)
-    next_day, diff = day(NOW + timedelta(days=1))
-    created_rows = {state.reminders[k].source_id.split(":")[0] for k in state.reminders if ":2026-11-21:" in k}
-    assert created_rows == {"r-000001", "r-000007"}  # r-000001 back (deleted yesterday); r-000002 Done: none
-    assert diff.delete == [] and before - set(rem.items) == set()  # nothing of mine deleted from the list
-
-
-# --- Window and duplicates (FR-59) --------------------------------------------------------------------
 
 
 def test_overlap_and_repeat_runs_never_duplicate(tmp_path):
@@ -553,7 +519,7 @@ def test_backfill_origin_sets_to_do_only_for_recent_asks_and_never_flags_blanks(
     actions = {r["Company"]: r["My action"] for r in w.apps() if r["Company"].startswith("Ask")}
     assert actions == {"Ask 1": "To do", "Ask 3": "To do", "Ask 10": ""} and len(w.apps()) == 12 and len(mail) == 12
     assert all(r.origin is RowOrigin.backfill for r in w.jobs().rows.values()) and out.unknown == []
-    assert {p.source_id.split(":")[0] for p in out.reminders} == {w.jobs().rows and r["Row ID"] for r in w.apps() if r["Company"] in ("Ask 1", "Ask 3")}
+    assert {r.row_id for r in reminding_rows(out.rows, out.jobs)} == {r["Row ID"] for r in w.apps() if r["Company"] in ("Ask 1", "Ask 3")}
 
 
 def test_a_request_naming_only_a_previously_rejected_company_adds_a_row_to_check(tmp_path):
@@ -565,7 +531,7 @@ def test_a_request_naming_only_a_previously_rejected_company_adds_a_row_to_check
     check = next(r for r in acme if r["Application status"] == "Action needed")
     assert check["Comment"] == "check: company previously rejected" and check["My action"] == "To do" and check["Date applied"] == ""
     assert out.counts.checks == 1 and out.counts.final_ignored == 0 and ("check", check["Row ID"]) in out.events
-    assert any(p.source_id.startswith(check["Row ID"]) for p in out.reminders)
+    assert any(r.row_id == check["Row ID"] for r in reminding_rows(out.rows, out.jobs))  # listed under Job actions
     from assistant.flows.daily_run import jobs_lines
 
     lines = jobs_lines(out, w.prefs, w.now)

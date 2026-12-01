@@ -84,8 +84,10 @@ def check_deadlines(
     notes: NotesClient,
     log: RunLog | None = None,
     clock: Callable[[], datetime] | None = None,
+    lines: tuple[bool, set[str]] | None = None,
 ) -> DeadlineResult:
-    """FR-67 at one scheduled time. The caller holds the run lock. Reads the notes, completes removed lines
+    """FR-67 at one scheduled time. `lines`: (notes read ok, task IDs whose line is present) from a read the caller
+    already made (the daily run's catch-up): then the notes aren't read again and nothing is completed here. The caller holds the run lock. Reads the notes, completes removed lines
     (FR-30, Q2 guard), then sends each due deadline reminder whose task is still open. Notes unreadable: no
     completions and no Notes-task reminders; `add` tasks' reminders are still sent."""
     tz = prefs.tz
@@ -112,7 +114,9 @@ def check_deadlines(
         return done(DeadlineResult("blocked", "tasks_unavailable"))
 
     removals, present, notes_ok = Removals([], [], []), set(), False
-    if prefs.notes_inbox.enabled:
+    if lines is not None:
+        notes_ok, present = lines
+    elif prefs.notes_inbox.enabled:
         read = read_notes(prefs, notes, log)
         if read.status is NotesStatus.ok:
             notes_ok = True
@@ -161,7 +165,7 @@ def check_deadlines(
             state.deadline_sent[p.source_id] = DeadlineSent(deadline=p.due, sent_on=today)
             result.sent.append(p.source_id)
     state.deadline_sent = {k: v for k, v in state.deadline_sent.items() if v.sent_on > today - KEEP_SENT}
-    if notes_ok:
+    if notes_ok and lines is None:  # with the caller's read, its own removals (and the Q2 guard) are left as they are
         apply_removals(state, removals)
     save_state(data_dir, state)
     result.applied = applied
@@ -274,8 +278,19 @@ class CheckSchedule:
     daily: time | None
 
 
-def check_schedule(tasks: list[Task], prefs: Preferences, now: datetime, *, jobs_on: bool) -> CheckSchedule:
+def check_schedule(tasks: list[Task], prefs: Preferences, now: datetime, *, jobs_on: bool, sent: dict[str, DeadlineSent] | None = None) -> CheckSchedule:
+    """A check already due (a task saved after its check time, before its deadline) is scheduled one minute later
+    (step 5, decided 2026-12-01), unless its reminder was already sent."""
     end = now + timedelta(days=SCHEDULE_DAYS)
-    current = whole_minute(now.astimezone(prefs.tz))
-    times = sorted({c.at for c in reminder_checks(tasks, prefs, now) if current < c.at <= end})
-    return CheckSchedule(tuple(times), JOB_CHECK_AT if jobs_on and prefs.jobs.enabled else None)
+    tz = prefs.tz
+    current = whole_minute(now.astimezone(tz))
+    sent = sent or {}
+    times = set()
+    for c in reminder_checks(tasks, prefs, now):
+        if (s := sent.get(c.task_id)) is not None and s.deadline == c.due:
+            continue
+        if c.at <= current:
+            times.add(shift(current, LEAD, tz))
+        elif c.at <= end:
+            times.add(c.at)
+    return CheckSchedule(tuple(sorted(times)), JOB_CHECK_AT if jobs_on and prefs.jobs.enabled else None)

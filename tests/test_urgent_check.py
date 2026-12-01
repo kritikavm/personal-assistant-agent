@@ -385,39 +385,71 @@ def logged(w) -> list[dict]:
     return [json.loads(x) for p in (w.data / "logs").glob("*.jsonl") for x in p.read_text().splitlines()]
 
 
-def test_cli_check_urgent(cli_world, monkeypatch):
-    w = cli_world
-    monkeypatch.setattr(cli, "datetime", type("D", (), {"now": staticmethod(lambda tz=None: at(11, 0)), "fromisoformat": datetime.fromisoformat}))
+class _NowAt:
+    def __init__(self, moment):
+        self.moment = moment
+
+    def now(self, tz=None):
+        return self.moment
+
+    def __getattr__(self, name):
+        return getattr(datetime, name)
+
+
+@pytest.fixture
+def due_world(tmp_path, monkeypatch):
+    w = World(tmp_path, [("call Sam by 8 pm", {"deadline": at(20).isoformat()}), ("urgent email to Sam", URGENT)],
+              cli_tasks=[{"title": "Book flights", "deadline": at(15, day=DAY + timedelta(days=1)).isoformat()}])  # its check: 13:00 tomorrow
+    monkeypatch.setattr(config, "default_data_dir", lambda: w.data)
+    monkeypatch.setattr(cli, "reminders_client", lambda: w.rem)
+    monkeypatch.setattr(cli, "notes_client", lambda: w.notes)
+    return w
+
+
+def test_cli_check_urgent_is_retired_and_does_nothing(cli_world, monkeypatch):
+    monkeypatch.setattr(cli, "datetime", _NowAt(at(11, 0)))  # the old 11:00 check would have reminded "urgent email to Sam"
     out = CliRunner().invoke(cli.app, ["check", "urgent"])
+    assert out.exit_code == 0 and "retired on 2026-12-01" in out.output and "schedule install" in out.output
+    assert cli_world.created() == [] and cli_world.notes.calls == []
+
+
+def test_cli_check_scheduled_sends_a_due_deadline_reminder_and_sets_the_next_schedule(due_world, monkeypatch, no_launchd):
+    from assistant import schedule
+
+    w = due_world
+    monkeypatch.setattr(cli, "datetime", _NowAt(at(18, 0, 5)))
+    monkeypatch.setattr(schedule, "run_launchctl", lambda args: type("R", (), {"returncode": 0, "stderr": ""})())
+    monkeypatch.setattr(schedule, "PROGRAM", Path(__file__))
+    out = CliRunner().invoke(cli.app, ["check", "scheduled"])
     assert out.exit_code == 0, out.output
-    assert "Urgent check (11:00 check): 1 reminder(s), 0 task(s) done" in out.output and "Sam" not in out.output
-    (ev,) = [e for e in logged(w) if e["event"] == "urgent_check"]
-    assert ev["status"] == "ok" and ev["created"] == 1 and ev["check_time"] == "11:00"
-    assert any(e["event"] == "reminder_created" and e["key"].startswith("urgent:") for e in logged(w))
-    out = CliRunner().invoke(cli.app, ["check", "urgent"])
-    assert out.exit_code == 0 and "this check already ran today" in out.output
+    assert "Reminder check: 1 sent" in out.output and "Sam" not in out.output
+    assert [c[2] for c in w.created()] == ["call Sam by 8 pm"]  # the urgent task without a deadline: nothing (FR-66)
+    (ev,) = [e for e in logged(w) if e["event"] == "reminder_check"]
+    assert ev["created"] == 1 and ev["count"] == 1
+    nxt = DAY + timedelta(days=1)
+    assert schedule.installed_entries(no_launchd) == ((nxt.month, nxt.day, 13, 0),)  # the next pending check
 
 
-def test_cli_check_urgent_blocked_exits_1(cli_world, monkeypatch):
-    monkeypatch.setattr(cli, "datetime", type("D", (), {"now": staticmethod(lambda tz=None: at(11, 0))}))
-    cli_world.notes.reads = [FakeRead(NotesStatus.access_denied)]
-    out = CliRunner().invoke(cli.app, ["check", "urgent"])
-    assert out.exit_code == 1 and "notes_access_denied" in out.output and "Nothing was reminded or completed" in out.output
+def test_cli_check_scheduled_blocked_exits_1(due_world, monkeypatch):
+    monkeypatch.setattr(cli, "datetime", _NowAt(at(18)))
+    due_world.rem = __import__("tests.fakes.reminders", fromlist=["FakeReminders"]).FakeReminders(access=ReminderAccess.access_denied)
+    out = CliRunner().invoke(cli.app, ["check", "scheduled"])
+    assert out.exit_code == 1 and "didn't run" in out.output and due_world.created() == []
 
 
-def test_cli_check_urgent_skips_when_locked(cli_world):
+def test_cli_check_scheduled_skips_when_locked(due_world):
     from assistant.guard import run_lock
 
-    with run_lock(cli_world.data):
-        out = CliRunner().invoke(cli.app, ["check", "urgent"])
+    with run_lock(due_world.data):
+        out = CliRunner().invoke(cli.app, ["check", "scheduled"])
     assert out.exit_code == 0 and "Skipped" in out.output
-    assert any(e["event"] == "urgent_check" and e["status"] == "locked" for e in logged(cli_world))
+    assert any(e["event"] == "reminder_check" and e["status"] == "locked" for e in logged(due_world))
 
 
-def test_cli_check_urgent_refuses_a_billing_variable(cli_world, monkeypatch):
+def test_cli_check_scheduled_refuses_a_billing_variable(due_world, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-real")
-    out = CliRunner().invoke(cli.app, ["check", "urgent"])
-    assert out.exit_code == 1 and cli_world.created() == []
+    out = CliRunner().invoke(cli.app, ["check", "scheduled"])
+    assert out.exit_code == 1 and due_world.created() == []
 
 
 def test_cli_accept_removals_asks_first(tmp_path, monkeypatch):

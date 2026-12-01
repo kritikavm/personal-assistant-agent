@@ -21,7 +21,7 @@ from assistant.agent.runner import AgentFailure, FailureKind, SessionResult
 from assistant.flows import daily_run as D
 from assistant.integrations.reminders import ReminderAccess, ReminderItem
 from assistant.logging_setup import RunLog
-from assistant.state import RunStatus, load_state, marker
+from assistant.state import RunStatus, SourceType, load_state, marker
 from tests.fakes.notify import FakeNotifier
 from tests.fakes.reminders import FakeReminders
 from tests.fakes.scenario import load
@@ -351,13 +351,15 @@ def test_missing_state_with_marked_items_blocks_and_with_empty_list_starts_fresh
     assert fresh.blocked is None and fresh.applied.created > 0
 
 
-def test_unreadable_tasks_keep_task_reminders(tmp_path):
+def test_unreadable_tasks_are_partial_and_the_daily_run_plans_no_timed_reminders(tmp_path):
+    """M19: the daily run no longer plans the "2 hours before" timed reminders (FR-64: decided at their own time by
+    `check scheduled`; a sent deadline reminder is always held, tests/test_reminder_check.py)."""
     w = World(tmp_path)
-    w.run(now=datetime.fromisoformat("2026-10-28T07:00:00-07:00"))  # plans the 15:00 reminder for t-0101 (due 17:00)
+    first = w.run(now=datetime.fromisoformat("2026-10-28T07:00:00-07:00"))  # t-0101 is due 17:00: no 15:00 timed reminder now
+    assert not [p for p in first.plan.reminders if p.source_type is SourceType.timed]
     (w.data / "tasks.json").write_text("[{broken")
     r = w.run(Claude(PLAN))
     assert r.status is RunStatus.partial and not [k for k in r.diff.delete if k.startswith("timed:t-")]
-    assert "timed:t-0101:2026-10-28T15:00:00-07:00" in r.diff.kept
     assert "Tasks couldn't be read" in r.markdown and "Unknown: tasks couldn't be read." in r.markdown
 
 

@@ -261,7 +261,7 @@ def test_schedule_lists_future_checks_in_the_next_7_days_and_the_daily_job_check
     ])  # fmt: skip
     tasks = w.store.load_open()
     s = RC.check_schedule(tasks, w.prefs, at(8), jobs_on=True)
-    assert s.times == (at(18), at(12, day=DAY + timedelta(days=2))) and s.daily is None  # examples prefs: jobs off
+    assert s.times == (at(8, 1), at(18), at(12, day=DAY + timedelta(days=2))) and s.daily is None  # D is due now: a minute later; jobs off
     jobs_prefs = w.prefs.model_copy(update={"jobs": w.prefs.jobs.model_copy(update={"enabled": True})})
     assert RC.check_schedule(tasks, jobs_prefs, at(8), jobs_on=True).daily == time(16)
     assert RC.check_schedule(tasks, jobs_prefs, at(8), jobs_on=False).daily is None  # scopes missing: no job check
@@ -312,3 +312,63 @@ def test_the_checks_never_import_the_agent_or_the_sdk():
     mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
     assert not {m for m in mods if m.startswith(("assistant.agent", "claude_agent_sdk", "assistant.integrations.gmail", "assistant.integrations.google_calendar"))}
     assert "claude_agent_sdk" not in names
+
+
+# --- Step 5: switched on --------------------------------------------------------------------------------------------
+
+
+def test_a_sent_check_isnt_rescheduled(tmp_path):
+    """No loop: a check due now is scheduled a minute later only until its reminder is sent."""
+    w = World(tmp_path, [], cli_tasks=[{"title": "Send form", "deadline": EVENING}])
+    tasks = w.store.load_open()
+    assert RC.check_schedule(tasks, w.prefs, at(18, 30), jobs_on=False).times == (at(18, 31),)
+    check(w, at(18, 30))
+    assert RC.check_schedule(tasks, w.prefs, at(18, 31), jobs_on=False, sent=w.state().deadline_sent).times == ()
+
+
+def test_with_the_callers_notes_read_nothing_is_read_or_completed(tmp_path):
+    w = World(tmp_path, [("call Sam by 8 pm", {"deadline": EVENING}), ("water the fern", {})])
+    w.notes.calls.clear()
+    present = {w.ids["call Sam by 8 pm"]}
+    r = RC.check_deadlines(w.data, w.prefs, at(18), reminders=w.rem, notes=w.notes, clock=lambda: at(18), lines=(True, present))
+    assert w.notes.calls == [] and r.completed == [] and r.sent == [w.ids["call Sam by 8 pm"]]
+    assert w.ids["water the fern"] in w.open_ids()  # not present in `lines`, but never completed here
+
+
+def test_task_commands_refresh_the_schedule(tmp_path, monkeypatch, no_launchd):
+    from typer.testing import CliRunner
+
+    from assistant import cli, config
+
+    w = World(tmp_path, [], cli_tasks=[{"title": "Send form"}])
+    monkeypatch.setattr(config, "default_data_dir", lambda: w.data)
+    monkeypatch.setattr(schedule, "run_launchctl", lambda args: type("R", (), {"returncode": 0, "stderr": ""})())
+    monkeypatch.setattr(schedule, "PROGRAM", Path(__file__))
+    later = (datetime.now(TZ) + timedelta(days=2)).replace(hour=15, minute=0, second=0, microsecond=0)
+    out = CliRunner().invoke(cli.app, ["tasks", "edit", w.ids["Send form"], "--deadline", later.strftime("%Y-%m-%d %H:%M")])
+    assert out.exit_code == 0, out.output
+    check_at = later - timedelta(hours=2)
+    assert schedule.installed_entries(no_launchd) == ((check_at.month, check_at.day, check_at.hour, check_at.minute),)
+    out = CliRunner().invoke(cli.app, ["tasks", "done", w.ids["Send form"]])
+    assert out.exit_code == 0 and schedule.installed_entries(no_launchd) is None  # nothing pending: removed
+
+
+def test_a_task_command_refresh_failure_never_fails_the_command(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from assistant import cli, config
+
+    w = World(tmp_path, [], cli_tasks=[{"title": "Send form", "deadline": (datetime.now(TZ) + timedelta(days=1)).replace(hour=15).isoformat()}])
+    monkeypatch.setattr(config, "default_data_dir", lambda: w.data)
+    out = CliRunner().invoke(cli.app, ["tasks", "done", w.ids["Send form"]])  # launchctl is blocked in tests
+    assert out.exit_code == 0 and "Done:" in out.output
+
+
+def test_retired_preference_keys_are_warned(tmp_path):
+    from assistant import config
+
+    prefs = config.Preferences.model_validate(__import__("yaml").safe_load((ROOT / "examples/preferences.yaml").read_text())
+                                              | {"reminders": {"birthdays": {"evening_before": "20:00"}, "urgent_checks": ["11:00", "15:00"]}})  # fmt: skip
+    assert "reminders.urgent_checks" in prefs.retired_keys()
+    assert "urgent_checks" not in (ROOT / "examples/preferences.yaml").read_text()
+    assert "urgent_checks" not in prefs.model_dump_json()  # never shown to Claude

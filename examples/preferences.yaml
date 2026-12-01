@@ -15,7 +15,6 @@ reminders:
     evening_before: "20:00"        # birthday reminder the evening before
   timed_before: 120m               # one reminder this long before each timed item today
   date_only_at: "12:00"            # M19: reminder time on the day of a deadline with no time (used from the M19 switch-over)
-  urgent_checks: ["11:00", "15:00"] # re-remind urgent tasks (no AI); re-run `schedule install` after changing
 categories: [shopping, job, plants, personal, errands]
 default_priority: medium
 quiet_hours:                       # no reminders fire in this window

@@ -440,13 +440,13 @@ def resolve(view: InboxView, results: dict[str, Any], categories: list[str]) -> 
 
 
 def task_fields(result: LineResult, today: date, tz: ZoneInfo, default_priority: str) -> dict[str, Any]:
-    """The task code writes for an imported line. Urgency, priority and deadline come from the raw line (FR-33)."""
+    """The task code writes for an imported line. Urgency, priority and deadline come from the raw line (FR-33, FR-65 since M19)."""
     urgent = is_urgent(result.line.text)
     return {
         "title": result.title,
         "category": result.category,
         "priority": "high" if urgent else default_priority,
-        "deadline": timed_deadline(result.line.text, today, tz),
+        "deadline": deadline_from_line(result.line.text, today, tz),
         "source": "notes",
         "urgent": urgent,
     }

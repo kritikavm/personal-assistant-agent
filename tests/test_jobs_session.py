@@ -289,8 +289,7 @@ def test_daily_run_with_jobs_fills_the_brief_plan_and_reminders(tmp_path):
     assert "Job actions\n- Job: Umbrella - complete online assessment" in plan.notes
     assert "Umbrella" not in plan.title and "Priya" not in plan.title  # never in the title
     state = load_state(day.data)
-    job_keys = [k for k in state.reminders if k.startswith("job:")]
-    assert job_keys and all(state.reminders[k].reminder_id in day.rem.items for k in job_keys)
+    assert not [k for k in state.reminders if k.startswith("job:")]  # M19: the daily run writes no job reminders (FR-69)
     assert day.note.sent and not any(w in " ".join(day.note.sent[0]) for w in ("Acme", "Umbrella", "Priya", "job"))  # neutral (S-15)
 
 
@@ -354,16 +353,6 @@ def test_a_trashed_sheet_is_partial_and_keeps_existing_job_reminders(tmp_path):
     r = day.run()
     assert r.status is RunStatus.partial and any("trash" in g for g in r.brief.data_gaps)
     assert kept <= set(load_state(day.data).reminders)  # job_held: never deleted
-
-
-def test_job_reminders_carry_the_deadline_as_due_date(tmp_path):
-    day = Day(tmp_path)
-    day.jobs_claude = JobsClaude(by_subject({"Next step: online assessment for Research Scientist": {
-        "kind": "action_request", "company": "Umbrella", "job_title": "Research Scientist", "comment": "complete online assessment",
-        "deadline": (day.sc.now + timedelta(days=2)).date().isoformat()}}))  # fmt: skip
-    day.run()
-    dues = {d for d in day.rem.due.values() if d is not None}
-    assert dues == {(day.sc.now + timedelta(days=2)).date()}
 
 
 def test_the_jobs_section_never_breaks_the_brief_layout(tmp_path):

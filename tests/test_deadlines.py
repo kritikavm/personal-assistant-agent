@@ -178,13 +178,12 @@ def test_date_only_at_default_and_validation():
         ReminderRules.model_validate({"birthdays": {"evening_before": "20:00"}, "date_only_at": "noon"})
 
 
-def test_not_wired_in_yet():
-    """Step 3 adds the functions only: the import and the daily run still use the current rules until step 5."""
+def test_wired_in_at_the_switch_over():
+    """Step 5 (2026-12-01): the Notes import reads dates, and the daily run and `check scheduled` use the checks."""
     from pathlib import Path
 
     src = Path(__file__).resolve().parents[1] / "src" / "assistant"
-    users = [p.name for p in src.rglob("*.py") if "deadline_from_line(" in p.read_text() or "reminder_checks(" in p.read_text()]
-    assert sorted(users) == ["inbox.py", "plan.py", "reminder_check.py"]  # step 4: the checks use them; nothing live does
-    for name in ("flows.reminder_check", "import reminder_check", "refresh_checks(", "render_checks_v3(", "check_deadlines(", "check_jobs("):
-        live = [p.name for p in src.rglob("*.py") if name in p.read_text() and p.name not in ("reminder_check.py", "schedule.py")]
-        assert live == [], (name, live)  # not imported by the CLI, the daily run or the current checks until step 5
+    assert '"deadline": deadline_from_line(result.line.text, today, tz)' in (src / "inbox.py").read_text()
+    daily = (src / "flows" / "daily_run.py").read_text()
+    assert "include_timed=False" in daily and "check_deadlines(" in daily
+    assert "check_deadlines(" in (src / "cli.py").read_text() and "check_urgent(" not in (src / "cli.py").read_text()

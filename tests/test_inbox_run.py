@@ -5,7 +5,8 @@ PRD FR-30–FR-37, FR-42; ARCHITECTURE §13.2, §13.4; SECURITY S-24; EVALS §10
 
 import asyncio
 import json
-from datetime import datetime
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import pytest
@@ -56,6 +57,9 @@ def every_new_line_as_written(replies) -> dict:
     """A Claude that reads get_inbox and calls every new line a task, in its own words, category other."""
     inbox = next(r for r in replies if "lines" in r)
     return {"brief": BRIEF, "inbox": [{"line_id": x["line_id"], "kind": "task", "title": x["text"], "category": "other"} for x in inbox["lines"] if x["new"]]}
+
+
+TZ = ZoneInfo("America/Los_Angeles")
 
 
 class World:
@@ -204,7 +208,8 @@ def test_removed_moved_and_edited_lines(tmp_path):
     assert next(t for t in w.tasks() if t.title == "urgent book flight").urgent
 
 
-def test_removed_timed_task_loses_its_reminder(tmp_path):
+def test_removed_timed_task_is_completed_and_gets_no_reminder(tmp_path):
+    """M19: no timed reminder is written ahead; the line removed before its check means nothing is ever sent."""
     notes = FakeNotes.from_fixture({"reads": [
         {"notes": [{"id": "x-coredata://FAKE/ICNote/p1", "text": "Agent Inbox\nsend report by 5 pm\nwater ferns"}]},
         {"notes": [{"id": "x-coredata://FAKE/ICNote/p1", "text": "Agent Inbox\nwater ferns"}]},
@@ -212,11 +217,10 @@ def test_removed_timed_task_loses_its_reminder(tmp_path):
     w = World(tmp_path, notes=notes)
     w.run(every_new_line_as_written)
     report = next(t for t in w.tasks() if t.title == "send report by 5 pm")
-    timed = [r for r in load_state(w.data).reminders.values() if r.source_type is SourceType.timed and r.source_id == report.id]
-    assert len(timed) == 1 and timed[0].item_type.value == "task"
+    assert report.deadline.hour == 17 and not [r for r in load_state(w.data).reminders.values() if r.source_id == report.id]
     w.run(every_new_line_as_written)
-    assert timed[0].reminder_id not in w.rem.items
     assert [t.title for t in w.completed()] == ["send report by 5 pm"]
+    assert not [r for r in load_state(w.data).reminders.values() if r.source_id == report.id]
 
 
 def test_mass_removal_is_held_back(tmp_path):
@@ -488,7 +492,10 @@ def test_plan_day_full_path(tmp_path):
     assert "Schedule\n- Standup at 9:30 am" in plan.notes  # meetings are listed in the notes, not the title (option B)
     referral = next(t for t in w.tasks() if t.title.startswith("ask Priya"))
     assert referral.deadline.isoformat() == "2026-11-02T18:00:00-08:00"  # "by 18:00" (from 13:00, 24-hour)
-    assert any(p.source_type is SourceType.timed and p.source_id == referral.id for p in r.plan.reminders)
+    assert not [p for p in r.plan.reminders if p.source_type is SourceType.timed]  # M19: decided at 16:00 by its check instead
+    from assistant.flows.reminder_check import check_schedule
+
+    assert any(t.hour == 16 for t in check_schedule(w.tasks(), w.sc.preferences, w.sc.now, jobs_on=False).times)
     w.rem.calls.clear()
     second = w.run({"brief": BRIEF, "inbox": []})
     assert w.rem.writes() == [] and second.inbox == []  # repeat: nothing duplicated or re-imported
@@ -551,3 +558,58 @@ def test_prompt_rules_added_on_2026_11_15():
     flat = " ".join(DAILY.replace("\\\n", " ").split())
     assert "Lines marked new: true in get_inbox become open tasks as soon as you submit: count them as today's tasks, and never say there are no open tasks when there are new lines." in flat
     assert "the category from preferences whose name plainly covers it" in flat and "recharging something means bills" in flat
+
+
+# --- M19 step 5: the switch-over in the daily run (FR-71, P7; FR-64 catch-up; FR-67 schedule) ----------------------
+
+
+def _one_line_world(tmp_path, lines: str, now=None):
+    notes = FakeNotes.from_fixture({"reads": [{"notes": [{"id": "x-coredata://FAKE/ICNote/p1", "text": "Agent Inbox\n" + lines}]}]})
+    return World(tmp_path, notes=notes, now=now)
+
+
+def test_open_notes_tasks_get_their_deadline_from_the_line_once(tmp_path):
+    """P7: a line imported before M19 (no deadline then) gets one at the first run under M19, dated from its first import."""
+    from assistant.state import load_state, save_state
+
+    w = _one_line_world(tmp_path, "pay rent by 30 Oct\nwater ferns")
+    w.run(every_new_line_as_written)
+    rent = next(t for t in w.tasks() if t.title == "pay rent by 30 Oct")
+    assert rent.deadline == date(2026, 10, 30)  # new imports read the date at once (FR-65)
+    TaskStore(w.data, w.sc.preferences.tz).edit(rent.id, {"deadline": None})  # as the old import left it
+    state = load_state(w.data)
+    assert state.deadlines_reread == date(2026, 10, 28)  # the first run under M19 already ran the re-read (nothing to do)
+    state.deadlines_reread = None
+    save_state(w.data, state)
+    dry = w.run({"brief": BRIEF, "inbox": []}, dry_run=True)
+    assert next(t for t in w.tasks() if t.id == rent.id).deadline is None and dry.checks is None  # a dry run only counts
+    w.run({"brief": BRIEF, "inbox": []})
+    assert next(t for t in w.tasks() if t.id == rent.id).deadline == date(2026, 10, 30)
+    TaskStore(w.data, w.sc.preferences.tz).edit(rent.id, {"deadline": None})  # I clear it on purpose later
+    w.run({"brief": BRIEF, "inbox": []})
+    assert next(t for t in w.tasks() if t.id == rent.id).deadline is None  # once only: never put back
+
+
+def test_the_morning_run_catches_up_a_check_missed_while_the_mac_was_off(tmp_path):
+    """Due 09:00 today, its check was 07:00 (the Mac was off): the 08:00 run sends it, using its own Notes read."""
+    w = _one_line_world(tmp_path, "send invoice by 9 am on 28 Oct")
+    first = w.run(every_new_line_as_written)
+    (invoice,) = [t for t in w.tasks() if t.title.startswith("send invoice")]
+    assert first.checks is not None and first.checks.sent == [invoice.id]
+    assert len(w.notes.calls) == 1  # the catch-up didn't read the notes again
+    created = [c for c in w.rem.calls if c[0] == "create" and c[2].startswith("send invoice")]
+    assert len(created) == 1 and created[0][3] == datetime(2026, 10, 28, 8, 1, tzinfo=TZ)
+
+
+def test_the_daily_run_refreshes_the_schedule_and_survives_a_refresh_failure(tmp_path):
+    w = _one_line_world(tmp_path, "send invoice by 6 pm")
+    seen = []
+
+    def refresh(prefs, now, scopes):
+        seen.append(scopes)
+        raise OSError("launchctl")
+
+    cal = w.sc.calendar_client()
+    r = asyncio.run(D.daily_run(w.data, w.sc.preferences, w.sc.now, trigger="manual", dry_run=False, calendar=cal, reminders=w.rem, notifier=w.note,
+                                session=Claude(every_new_line_as_written), clock=lambda: w.sc.now, notes=w.notes, refresh=refresh))  # fmt: skip
+    assert seen == [False] and r.status is RunStatus.ok and r.brief_path.exists()

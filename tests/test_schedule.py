@@ -3,7 +3,8 @@ import json
 
 import plistlib
 import subprocess
-from datetime import time
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from typer.testing import CliRunner
@@ -11,6 +12,8 @@ from typer.testing import CliRunner
 from assistant import cli, config, schedule
 from tests.fakes import FakeReminders
 
+
+TZ = ZoneInfo("America/Los_Angeles")  # the example preferences' time zone
 
 class Launchctl:
     """Records launchctl calls; `print` answers `loaded`."""
@@ -104,14 +107,15 @@ def test_cli_install_and_uninstall(data, monkeypatch, no_launchd):
     assert out.exit_code == 0, out.output
     assert "every day at 08:00" in out.output and schedule.plist_path(no_launchd).exists()
     assert '"event": "schedule_installed"' in "".join(p.read_text() for p in (data / "logs").glob("*.jsonl"))
-    assert "at 11:00, 15:00 (no AI)" in out.output and schedule.plist_path(no_launchd, schedule.CHECKS_LABEL).exists()
+    assert "No reminder-time checks pending" in out.output  # no tasks with a deadline: no checks job (M19)
+    schedule.refresh_checks([datetime(2026, 12, 2, 18, 0, tzinfo=TZ)], None, data, no_launchd, lc)  # one pending check
     out = CliRunner().invoke(cli.app, ["schedule", "uninstall"])
-    assert out.exit_code == 0 and "Removed the morning brief job" in out.output and "Removed the urgent checks job" in out.output
+    assert out.exit_code == 0 and "Removed the morning brief job" in out.output and "Removed the reminder checks job" in out.output
     assert not schedule.plist_path(no_launchd).exists() and not schedule.plist_path(no_launchd, schedule.CHECKS_LABEL).exists()
     log = "".join(p.read_text() for p in (data / "logs").glob("*.jsonl"))
     assert '"flow": "schedule.uninstall"' in log and '"event": "schedule_uninstalled"' in log
     out = CliRunner().invoke(cli.app, ["schedule", "uninstall"])
-    assert out.exit_code == 0 and "No morning brief job was installed" in out.output and "No urgent checks job was installed" in out.output
+    assert out.exit_code == 0 and "No morning brief job was installed" in out.output and "No reminder checks job was installed" in out.output
     assert '"event": "schedule_not_installed"' in "".join(p.read_text() for p in (data / "logs").glob("*.jsonl"))
 
 
@@ -250,35 +254,57 @@ def test_uninstall_removes_the_checks_job_even_if_the_daily_one_fails(data, monk
 
     monkeypatch.setattr(schedule, "uninstall", daily_broken)
     out = CliRunner().invoke(cli.app, ["schedule", "uninstall"])
-    assert out.exit_code == 1 and "couldn't remove the daily job" in out.output and "Removed the urgent checks job" in out.output
+    assert out.exit_code == 1 and "couldn't remove the daily job" in out.output and "Removed the reminder checks job" in out.output
     assert not schedule.plist_path(no_launchd, schedule.CHECKS_LABEL).exists()
 
 
+def task_due(data, when):
+    from assistant.tasks_store import TaskStore
+
+    TaskStore(data, TZ).add({"title": "Send the form", "category": "personal", "priority": "medium", "deadline": when.isoformat()})
+
+
+def test_cli_install_replaces_the_old_urgent_checks_job(data, monkeypatch, no_launchd):
+    """M19: `schedule install` writes one dated entry per pending deadline check, in place of the 11:00/15:00 job."""
+    schedule.install_checks([time(11, 0), time(15, 0)], data, home=no_launchd, launchctl=Launchctl())  # the old job
+    later = (datetime.now(TZ) + timedelta(days=2)).replace(hour=15, minute=0, second=0, microsecond=0)  # check 13:00, outside quiet hours
+    task_due(data, later)
+    monkeypatch.setattr(schedule, "run_launchctl", Launchctl())
+    out = CliRunner().invoke(cli.app, ["schedule", "install"])
+    assert out.exit_code == 0, out.output
+    assert "Checks job: 1 reminder-time check(s) in the next 7 days" in out.output
+    check = later - timedelta(hours=2)
+    assert schedule.installed_entries(no_launchd) == ((check.month, check.day, check.hour, check.minute),)
+    plist = plistlib.loads(schedule.plist_path(no_launchd, schedule.CHECKS_LABEL).read_bytes())
+    assert plist["ProgramArguments"][1:] == ["check", "scheduled"]
+
+
 def test_cli_install_with_no_check_times(data, monkeypatch, no_launchd):
-    text = (data / "preferences.yaml").read_text().replace('  urgent_checks: ["11:00", "15:00"]', "  urgent_checks: []")
-    (data / "preferences.yaml").write_text(text)
-    schedule.install_checks([time(11, 0)], data, home=no_launchd, launchctl=Launchctl())
+    schedule.install_checks([time(11, 0)], data, home=no_launchd, launchctl=Launchctl())  # the old job is removed
     monkeypatch.setattr(schedule, "run_launchctl", Launchctl())
     out = CliRunner().invoke(cli.app, ["schedule", "install"])
     assert out.exit_code == 0, out.output
     assert "no checks job is installed" in out.output and not schedule.plist_path(no_launchd, schedule.CHECKS_LABEL).exists()
-    assert checks_doctor_line(monkeypatch) == ["OK    Urgent checks: none set (reminders.urgent_checks is empty), and no checks job is installed"]
+    assert checks_doctor_line(monkeypatch) == ["OK    Reminder checks: none pending, and no checks job is installed"]
 
 
 def checks_doctor_line(monkeypatch, lc=None):
     if lc:
         monkeypatch.setattr(schedule, "run_launchctl", lc)
     out = CliRunner().invoke(cli.app, ["doctor"])
-    return [line for line in out.output.splitlines() if "Urgent checks:" in line]
+    return [line for line in out.output.splitlines() if "Reminder checks:" in line]
 
 
 def test_doctor_checks_lines(data, monkeypatch, no_launchd):
-    assert checks_doctor_line(monkeypatch) == ["WARN  Urgent checks: not installed, so urgent tasks aren't re-reminded; run `assistant schedule install`"]
+    assert checks_doctor_line(monkeypatch) == ["OK    Reminder checks: none pending, and no checks job is installed"]
     schedule.install_checks([time(11, 0), time(15, 0)], data, home=no_launchd, launchctl=Launchctl())
-    assert checks_doctor_line(monkeypatch, Launchctl()) == ["OK    Urgent checks: launchd runs `assistant check urgent` at 11:00, 15:00"]
-    assert "installed but not loaded" in checks_doctor_line(monkeypatch, Launchctl(loaded=False))[0]
-    schedule.install_checks([time(12, 0)], data, home=no_launchd, launchctl=Launchctl())
-    assert "run at 12:00 but reminders.urgent_checks is 11:00, 15:00" in checks_doctor_line(monkeypatch, Launchctl())[0]
+    assert "the old urgent-checks job (11:00/15:00) is still installed" in checks_doctor_line(monkeypatch, Launchctl())[0]
+    schedule.uninstall(no_launchd, Launchctl(), schedule.CHECKS_LABEL)
+    later = (datetime.now(TZ) + timedelta(days=2)).replace(hour=15, minute=0, second=0, microsecond=0)  # check 13:00, outside quiet hours
+    task_due(data, later)
+    assert "differ from the open tasks' deadlines" in checks_doctor_line(monkeypatch, Launchctl())[0]
+    schedule.refresh_checks([later - timedelta(hours=2)], None, data, no_launchd, Launchctl())
+    assert checks_doctor_line(monkeypatch, Launchctl()) == ["OK    Reminder checks: 1 pending in the next 7 days"]
     schedule.plist_path(no_launchd, schedule.CHECKS_LABEL).write_text("not a plist")
     assert "can't be read" in checks_doctor_line(monkeypatch)[0]
 

@@ -276,13 +276,18 @@ def build_day_plan(
     calendar_ok: bool = True,
     tasks_ok: bool = True,
     job_lines: list[str] = (),
+    include_timed: bool = True,
 ) -> Plan:
     """Every reminder the agent wants in "Agent Reminders" after this run (FR-38–FR-40a).
+
+    `include_timed`: the M17 timed reminders (FR-40). Since the M19 switch-over (2026-12-01) the daily run passes
+    False: each deadline's one reminder is decided at its own time by `check scheduled`. Kept for the generic
+    reconciler tests that use timed reminders as sample data, and so a rollback stays one line.
 
     - today's plan reminder at the brief time, or now + 1 min on a later run (the M15
       not-in-the-past rule then applies when it's written, and to every reminder below too); skipped if quiet hours would move it
       to a later day (`Skip.after_its_day`, decided 2026-11-15)
-    - one reminder `timed_before` each timed item today; skipped if that time has passed
+    - one reminder `timed_before` each timed item today (only with `include_timed`; off in the daily run since M19)
     - birthday reminders at `evening_before` on the evening before, for the 7-day window
     Quiet hours apply to all. Events are the run's calendar window; tasks are the open ones.
     """
@@ -296,8 +301,9 @@ def build_day_plan(
         timed, urgent = timed_items(prefs, events, tasks, now), urgent_untimed(tasks, now, prefs)
         notes = plan_notes(prefs, events, tasks, now, calendar_ok=calendar_ok, tasks_ok=tasks_ok, job_lines=job_lines)
         candidates.append(_Candidate(plan_title(today, timed, urgent), at, None, SourceType.plan, today.isoformat(), Rule.plan, notes, ItemType.plan))
-    for item in timed_items(prefs, events, tasks, now):
-        candidates.append(_Candidate(item.text, shift(item.at, -rules.timed_before, tz), item.at, SourceType.timed, item.source_id, Rule.timed_before, "", item.item_type))
+    if include_timed:  # M17 (FR-40); the daily run turns this off since M19 (timed items still go in the plan's title and notes)
+        for item in timed_items(prefs, events, tasks, now):
+            candidates.append(_Candidate(item.text, shift(item.at, -rules.timed_before, tz), item.at, SourceType.timed, item.source_id, Rule.timed_before, "", item.item_type))
     for e in events:
         if e.is_birthday:
             day = _birthday_date(e, tz)

@@ -145,7 +145,7 @@ class ReminderRules(_Strict):
     extra_reminders: Any = Field(default=None, exclude=True)
     timed_before: Duration = timedelta(minutes=120)  # M17 (FR-40): one reminder before each timed item today; M19 (FR-64): before a date-and-time deadline
     date_only_at: ClockTime = time(12, 0)  # M19 (FR-64): the reminder time on the day of a date-only deadline
-    urgent_checks: list[ClockTime] = [time(11, 0), time(15, 0)]  # M17 (FR-41): `check urgent` times; [] = no checks job
+    urgent_checks: list[ClockTime] = Field(default=[time(11, 0), time(15, 0)], exclude=True)  # retired by M19 (2026-12-01): accepted, never used
 
     @field_validator("urgent_checks")
     @classmethod
@@ -323,8 +323,14 @@ class Preferences(_Strict):
         return ZoneInfo(self.timezone)
 
     def retired_keys(self) -> list[str]:
-        """Phase 1 reminder rules still in the file; they're ignored (`doctor` warns)."""
-        return [f"reminders.{k}" for k in RETIRED_REMINDER_KEYS if getattr(self.reminders, k) is not None]
+        """Retired keys still in the file; they're ignored (`doctor` warns): the Phase 1 reminder rules, and since
+        M19 (2026-12-01) `reminders.urgent_checks` and `jobs.reminders.first` / `second`."""
+        out = [f"reminders.{k}" for k in RETIRED_REMINDER_KEYS if getattr(self.reminders, k) is not None]
+        if "urgent_checks" in self.reminders.model_fields_set:
+            out.append("reminders.urgent_checks")
+        if "jobs" in self.model_fields_set and "reminders" in self.jobs.model_fields_set:
+            out += [f"jobs.reminders.{k}" for k in ("first", "second") if k in self.jobs.reminders.model_fields_set]
+        return out
 
 
 # --- Calendar (FR-1–FR-3, ARCHITECTURE §3 get_calendar_events) ----------------------------

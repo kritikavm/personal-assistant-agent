@@ -161,6 +161,7 @@ class State(_Strict):
     # M19 (ARCHITECTURE §15.2). Left out of the file while empty, so state.json doesn't change before the switch-over.
     deadline_sent: dict[str, "DeadlineSent"] = Field(default_factory=dict, exclude_if=lambda v: not v)  # by task ID: one per deadline, ever
     job_checks: dict[date, list[str]] = Field(default_factory=dict, exclude_if=lambda v: not v)  # 16:00 job checks run, by day: row IDs reminded
+    deadlines_reread: date | None = Field(default=None, exclude_if=lambda v: v is None)  # FR-71/P7: open Notes tasks' lines re-read once, on this day
 
     @model_validator(mode="after")
     def _keys_match_records(self) -> "State":

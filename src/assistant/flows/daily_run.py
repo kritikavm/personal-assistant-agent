@@ -16,6 +16,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from pathlib import Path
+from typing import Any
 
 from claude_agent_sdk import ClaudeAgentOptions
 
@@ -23,7 +24,7 @@ from assistant.agent.permissions import PermissionGate
 from assistant.agent.prompts import daily_prompt
 from assistant.agent.runner import SessionResult, build_options, run_session
 from assistant.agent.tools import Observed, ProposalBox, Snapshot, allowlist, build_server, calendar_window, free_time
-from assistant.inbox import InboxView, KnownLine, LineResult, Removals, decide_removals, lines_of, resolve, task_fields
+from assistant.inbox import InboxView, KnownLine, LineResult, Removals, deadline_from_line, decide_removals, lines_of, resolve, task_fields
 from assistant.integrations.google_calendar import CalendarClient, overlaps, sort_key
 from assistant.integrations.notes import NotesClient, NotesRead, NotesStatus
 from assistant.integrations.notify import Notifier
@@ -387,6 +388,7 @@ class RunResult:
     denied_tools: list[str] = field(default_factory=list)  # tool calls the permission gate refused
     inbox: list[LineResult] = field(default_factory=list)  # M17: what each new Notes line became
     jobs: JobsOutcome | None = None  # M18: the jobs step (None when jobs are off)
+    checks: Any = None  # M19: the deadline catch-up (`reminder_check.DeadlineResult`), None in a dry run or when Reminders are blocked
 
 
 def already_ran_today(data_dir: Path, today: date) -> bool:
@@ -497,6 +499,7 @@ async def daily_run(
     notes: NotesClient,
     jobs: JobsClients | None = None,
     jobs_scopes: bool = False,
+    refresh: Callable[[Preferences, datetime, bool], None] | None = None,
 ) -> RunResult:
     """One daily run. Raises AgentFailure if the AI step fails; then nothing but log lines was written.
 
@@ -512,7 +515,7 @@ async def daily_run(
         return RunResult(skipped=True)
     return await inbox_run(
         data_dir, prefs, now, trigger=trigger, dry_run=dry_run, calendar=calendar, calendar_error=calendar_error,
-        reminders=reminders, notes=notes, notifier=notifier, log=log, session=session, clock=clock, jobs=jobs, jobs_scopes=jobs_scopes,
+        reminders=reminders, notes=notes, notifier=notifier, log=log, session=session, clock=clock, jobs=jobs, jobs_scopes=jobs_scopes, refresh=refresh,
     )  # fmt: skip
 
 
@@ -588,6 +591,39 @@ def read_inbox(pre: Preflight, prefs: Preferences, notes: NotesClient, log: RunL
     return Intake(InboxView(available=False, error=problem), problem=problem)
 
 
+def reread_deadlines(pre, intake, store: TaskStore, prefs: Preferences, *, dry_run: bool, saved: bool, log: RunLog | None) -> dict[str, Task] | None:
+    """FR-71 / P7, once: open Notes tasks imported before M19 (so with no deadline) get one from their line now, dated
+    from the line's first import. Returns the edited tasks by ID ({} if none), or None if it didn't run (already done,
+    notes or state unavailable, a tasks write failed). A dry run only counts."""
+    state = pre.state
+    if state is None or state.deadlines_reread is not None or not intake.view.available or (not saved and not dry_run):
+        return None
+    tz = prefs.tz
+    text = {line.key: line.text for line in intake.view.lines}
+    found: dict[str, Any] = {}
+    for key, entry in state.inbox.items():
+        if entry.task_id is None or key not in text:
+            continue
+        task = next((t for t in pre.snap.tasks if t.id == entry.task_id), None)
+        if task is None or task.source != "notes" or task.deadline is not None:
+            continue
+        d = deadline_from_line(text[key], entry.first_seen, tz)
+        if d is not None:
+            found[task.id] = d
+    edited: dict[str, Task] = {}
+    if not dry_run:
+        try:
+            for task_id, d in found.items():
+                edited[task_id] = store.edit(task_id, {"deadline": d.isoformat()})
+        except (TaskStoreError, OSError) as e:
+            if log:
+                log.error(e)
+            return None
+    if log:
+        log.event("deadlines_reread", count=len(found), dry_run=dry_run)
+    return edited
+
+
 async def inbox_run(
     data_dir: Path,
     prefs: Preferences,
@@ -605,6 +641,7 @@ async def inbox_run(
     clock: Callable[[], datetime],
     jobs: JobsClients | None = None,
     jobs_scopes: bool = False,
+    refresh: Callable[[Preferences, datetime, bool], None] | None = None,
 ) -> RunResult:
     """ARCHITECTURE §13.4, §14.4. Order of writes: tasks (import and completions), the job sheet and jobs.json,
     Reminders, state.json, brief, notification."""
@@ -647,13 +684,15 @@ async def inbox_run(
         )
 
     snap.tasks = [*snap.tasks, *new_tasks]  # the brief lists and the plan include what was just imported
+    reread = reread_deadlines(pre, intake, store, prefs, dry_run=dry_run, saved=saved, log=log)
+    if reread:
+        snap.tasks = [reread.get(t.id, t) for t in snap.tasks]
     jobs_out = await jobs_step(data_dir, prefs, now, dry_run=dry_run, clients=jobs, log=log, jobs_scopes=jobs_scopes)
     events = snap.calendar.events if snap.calendar.available else []
     calendar_ok, tasks_ok = snap.calendar.available, snap.tasks_error is None
     job_lines = job_action_lines(jobs_out.rows, jobs_out.jobs, prefs, now) if jobs_out and jobs_out.rows is not None else []
-    plan = build_day_plan(prefs, events, snap.tasks, now, calendar_ok=calendar_ok, tasks_ok=tasks_ok, job_lines=job_lines)
-    if jobs_out is not None:
-        plan.reminders = sorted([*plan.reminders, *jobs_out.reminders], key=lambda r: (r.fire_at, r.key))
+    plan = build_day_plan(prefs, events, snap.tasks, now, calendar_ok=calendar_ok, tasks_ok=tasks_ok, job_lines=job_lines, include_timed=False)  # M19
+    # M19 (FR-69): no job reminders from the daily run; the 16:00 job check sends them for In progress rows.
     if log:
         log.event("reminders_planned", count=len(plan.reminders), skipped=sum(plan.skipped_defaults.values()))
     late_plan = plan.skipped_defaults.get(Skip.after_its_day, 0) > 0
@@ -721,7 +760,22 @@ async def inbox_run(
             for r in results:
                 pre.state.inbox[r.line.key] = InboxLine(kind=r.kind, task_id=next(ids) if r.kind == "task" else None, note_id=r.line.note_id, first_seen=today)
         pre.state.last_runs[trigger] = LastRun(date=today, status=status)
+        if reread is not None:
+            pre.state.deadlines_reread = today  # FR-71/P7: once
         save_state(data_dir, pre.state)
+    if pre.blocked is None and pre.state is not None:  # M19: catch up checks missed while the Mac was off (no second Notes read)
+        from assistant.flows.reminder_check import check_deadlines
+
+        keys = {line.key for line in intake.view.lines} if intake.view.available else set()
+        present = {e.task_id for k, e in pre.state.inbox.items() if e.task_id and k in keys}
+        result.checks = check_deadlines(data_dir, prefs, now, reminders=reminders, notes=notes, log=log, clock=clock,
+                                        lines=(intake.view.available and saved, present))  # fmt: skip
+    if refresh is not None:
+        try:
+            refresh(prefs, now, jobs_scopes)
+        except Exception as e:  # noqa: BLE001 - the schedule catches up at the next run or task command; doctor shows it
+            if log:
+                log.event("schedule_refresh_failed", error_code=e.__class__.__name__)
 
     brief.reminders = _reminders_line(diff, applied, pre.blocked, False, late_plan)
     result.markdown = render(brief, tz)
