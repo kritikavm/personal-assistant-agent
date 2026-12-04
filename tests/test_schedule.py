@@ -305,6 +305,8 @@ def test_doctor_checks_lines(data, monkeypatch, no_launchd):
     assert "differ from the open tasks' deadlines" in checks_doctor_line(monkeypatch, Launchctl())[0]
     schedule.refresh_checks([later - timedelta(hours=2)], None, data, no_launchd, Launchctl())
     assert checks_doctor_line(monkeypatch, Launchctl()) == ["OK    Reminder checks: 1 pending in the next 7 days"]
+    assert checks_doctor_line(monkeypatch, Launchctl(loaded=False)) == [
+        "WARN  Reminder checks: installed but not loaded in launchd, so no check runs; run `assistant schedule install`"]  # 2026-12-04
     schedule.plist_path(no_launchd, schedule.CHECKS_LABEL).write_text("not a plist")
     assert "can't be read" in checks_doctor_line(monkeypatch)[0]
 

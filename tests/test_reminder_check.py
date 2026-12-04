@@ -279,23 +279,81 @@ def test_render_checks_v3_has_one_dated_entry_per_check_and_the_daily_one(tmp_pa
 
 
 class Launchctl:
-    def __init__(self):
-        self.calls = []
+    def __init__(self, loaded=True):
+        self.calls, self.loaded = [], loaded
 
     def __call__(self, args):
         self.calls.append(args[0])
-        return type("R", (), {"returncode": 0, "stderr": ""})()
+        if args[0] == "bootstrap":
+            self.loaded = True
+        if args[0] == "bootout":
+            self.loaded = False
+        code = 113 if args[0] == "print" and not self.loaded else 0
+        return type("R", (), {"returncode": code, "stderr": ""})()
 
 
 def test_refresh_rewrites_only_when_the_times_change(tmp_path, monkeypatch):
     monkeypatch.setattr(schedule, "PROGRAM", Path(__file__))  # exists
-    home, lc = tmp_path / "home", Launchctl()
+    home, lc = tmp_path / "home", Launchctl(loaded=False)
     assert schedule.refresh_checks([at(18)], time(16), tmp_path, home, lc) is True
     assert lc.calls == ["bootout", "bootstrap"]
     assert schedule.installed_entries(home) == ((11, 4, 18, 0), (16, 0))
-    assert schedule.refresh_checks([at(18)], time(16), tmp_path, home, lc) is False and lc.calls == ["bootout", "bootstrap"]
+    assert schedule.refresh_checks([at(18)], time(16), tmp_path, home, lc) is False and lc.calls == ["bootout", "bootstrap", "print"]
     assert schedule.refresh_checks([at(18), at(19)], time(16), tmp_path, home, lc) is True
     assert schedule.refresh_checks([], None, tmp_path, home, lc) is True and schedule.installed_entries(home) is None  # nothing pending: removed
+
+
+def test_refresh_loads_an_unloaded_job_with_the_same_times(tmp_path, monkeypatch):
+    """2026-12-04: the plist held the right times but the job wasn't loaded (it had unloaded itself on 1 Dec), and
+    the refresh saw no change, so it stayed unloaded for three days. Now the refresh loads it again."""
+    monkeypatch.setattr(schedule, "PROGRAM", Path(__file__))
+    home, lc = tmp_path / "home", Launchctl(loaded=False)
+    schedule.refresh_checks([at(18)], time(16), tmp_path, home, lc)
+    before = schedule.plist_path(home, schedule.CHECKS_LABEL).read_bytes()
+    lc.loaded, lc.calls = False, []  # launchd lost the job; the plist is unchanged
+    assert schedule.refresh_checks([at(18)], time(16), tmp_path, home, lc) is True
+    assert lc.calls == ["print", "bootout", "bootstrap"] and lc.loaded
+    assert schedule.plist_path(home, schedule.CHECKS_LABEL).read_bytes() == before
+
+
+@pytest.mark.parametrize("change", ["rewrite", "reload", "remove"])
+def test_nothing_reloads_or_removes_the_checks_job_from_inside_it(tmp_path, monkeypatch, change):
+    """Defence in depth: inside the checks job (launchd sets XPC_SERVICE_NAME to its label) no launchctl call is made
+    on that label, and the plist is left as it was."""
+    monkeypatch.setattr(schedule, "PROGRAM", Path(__file__))
+    home = tmp_path / "home"
+    schedule.refresh_checks([at(18)], time(16), tmp_path, home, Launchctl(loaded=False))
+    before = schedule.plist_path(home, schedule.CHECKS_LABEL).read_bytes()
+    monkeypatch.setenv("XPC_SERVICE_NAME", schedule.CHECKS_LABEL)
+    lc = Launchctl(loaded=change != "reload")
+    times = {"rewrite": [at(18), at(19)], "reload": [at(18)], "remove": []}[change]
+    with pytest.raises(schedule.ScheduleError, match="from inside its own job"):
+        schedule.refresh_checks(times, time(16) if times else None, tmp_path, home, lc)
+    assert [c for c in lc.calls if c != "print"] == []
+    assert schedule.plist_path(home, schedule.CHECKS_LABEL).read_bytes() == before
+
+
+def test_another_job_may_reload_the_checks_job(tmp_path, monkeypatch):
+    monkeypatch.setattr(schedule, "PROGRAM", Path(__file__))
+    monkeypatch.setenv("XPC_SERVICE_NAME", schedule.LABEL)  # the daily run
+    lc = Launchctl(loaded=False)
+    assert schedule.refresh_checks([at(18)], time(16), tmp_path, tmp_path / "home", lc) is True and lc.calls == ["bootout", "bootstrap"]
+
+
+def test_the_check_command_never_calls_the_schedule_refresh():
+    import inspect
+
+    from assistant import cli
+
+    src = inspect.getsource(cli.check_scheduled_command)
+    assert "refresh_schedule(" not in src and "refresh_checks(" not in src and "schedule.install" not in src and "_write_and_load" not in src
+
+
+def test_deadline_keys_are_logged():
+    from assistant.logging_setup import _allowed
+
+    assert _allowed("key", "deadline:t-abc123")
+    assert not _allowed("key", "deadline:Sony Liv")
 
 
 def test_entries_compare_by_launchd_fields_only():

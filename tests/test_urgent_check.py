@@ -413,12 +413,13 @@ def test_cli_check_urgent_is_retired_and_does_nothing(cli_world, monkeypatch):
     assert cli_world.created() == [] and cli_world.notes.calls == []
 
 
-def test_cli_check_scheduled_sends_a_due_deadline_reminder_and_sets_the_next_schedule(due_world, monkeypatch, no_launchd):
+def test_cli_check_scheduled_sends_a_due_deadline_reminder_and_leaves_its_own_job_alone(due_world, monkeypatch, no_launchd):
+    """2026-12-04: the check never rewrites or reloads the checks job it runs in (on 1 Dec its own `bootout` stopped
+    it before `bootstrap`, leaving the job unloaded). The autouse `no_launchd` fails the test on any launchctl call."""
     from assistant import schedule
 
     w = due_world
     monkeypatch.setattr(cli, "datetime", _NowAt(at(18, 0, 5)))
-    monkeypatch.setattr(schedule, "run_launchctl", lambda args: type("R", (), {"returncode": 0, "stderr": ""})())
     monkeypatch.setattr(schedule, "PROGRAM", Path(__file__))
     out = CliRunner().invoke(cli.app, ["check", "scheduled"])
     assert out.exit_code == 0, out.output
@@ -426,8 +427,8 @@ def test_cli_check_scheduled_sends_a_due_deadline_reminder_and_sets_the_next_sch
     assert [c[2] for c in w.created()] == ["call Sam by 8 pm"]  # the urgent task without a deadline: nothing (FR-66)
     (ev,) = [e for e in logged(w) if e["event"] == "reminder_check"]
     assert ev["created"] == 1 and ev["count"] == 1
-    nxt = DAY + timedelta(days=1)
-    assert schedule.installed_entries(no_launchd) == ((nxt.month, nxt.day, 13, 0),)  # the next pending check
+    assert schedule.installed_entries(no_launchd) is None  # nothing written: the next daily run or task command sets it
+    assert not [e for e in logged(w) if e["event"] in ("schedule_installed", "schedule_refresh_failed")]
 
 
 def test_cli_check_scheduled_blocked_exits_1(due_world, monkeypatch):

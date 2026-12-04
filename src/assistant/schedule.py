@@ -119,7 +119,8 @@ def installed_entries(home: Path | None = None) -> tuple[tuple[int, ...], ...] |
 
 
 def refresh_checks(times: Sequence[datetime], daily: time | None, data_dir: Path, home: Path | None = None, launchctl: Callable | None = None) -> bool:
-    """Rewrite and reload the checks job only when its entries change (no entries: remove it). True if it changed."""
+    """Rewrite and reload the checks job only when its entries change (no entries: remove it), and load it again if the
+    entries match but it isn't loaded. True if it changed or was reloaded. Never called from inside the checks job."""
     launchctl = launchctl or (lambda args: run_launchctl(args))
     wanted = schedule_entries(times, daily)
     try:
@@ -129,7 +130,11 @@ def refresh_checks(times: Sequence[datetime], daily: time | None, data_dir: Path
     if not wanted:
         return uninstall(home, launchctl, CHECKS_LABEL)
     if have == wanted:
-        return False
+        if loaded(launchctl, CHECKS_LABEL):
+            return False
+        # Same times but not loaded (2026-12-04: the job had unloaded itself on 1 Dec): load it again.
+        _load(CHECKS_LABEL, plist_path(home, CHECKS_LABEL), launchctl)
+        return True
     if not PROGRAM.exists():
         raise ScheduleError(f"{PROGRAM} doesn't exist; run `uv sync` in {REPO} first")
     _write_and_load(CHECKS_LABEL, render_checks_v3(times, daily, data_dir), data_dir, home, launchctl)
@@ -240,18 +245,37 @@ def _write_and_load(label: str, data: bytes, data_dir: Path, home: Path | None, 
     tmp = path.with_suffix(".plist.tmp")
     tmp.write_bytes(data)
     tmp.chmod(0o644)
+    _refuse_own_job(label)
     os.replace(tmp, path)
+    _load(label, path, launchctl)
+    return path
+
+
+def inside_job(label: str) -> bool:
+    """True when this process is that launchd job (launchd sets XPC_SERVICE_NAME to the job's label)."""
+    return os.environ.get("XPC_SERVICE_NAME") == label
+
+
+def _refuse_own_job(label: str) -> None:
+    # `launchctl bootout` on the job this process runs in stops the process before `bootstrap`, leaving the job
+    # unloaded (2026-12-01 12:00). Refuse instead; the caller's log records it and another process reloads.
+    if inside_job(label):
+        raise ScheduleError(f"won't reload {label} from inside its own job")
+
+
+def _load(label: str, path: Path, launchctl: Callable) -> None:
+    _refuse_own_job(label)
     launchctl(["bootout", f"{domain()}/{label}"])  # not loaded yet is fine
     out = launchctl(["bootstrap", domain(), str(path)])
     if out.returncode != 0:
         raise ScheduleError(f"launchctl bootstrap failed (exit {out.returncode}): {(out.stderr or '').strip()}")
-    return path
 
 
 def uninstall(home: Path | None = None, launchctl: Callable | None = None, label: str = LABEL) -> bool:
     """Unload the job and remove its plist. False if nothing was installed."""
     launchctl = launchctl or (lambda args: run_launchctl(args))
     path = plist_path(home, label)
+    _refuse_own_job(label)
     launchctl(["bootout", f"{domain()}/{label}"])
     if not path.exists():
         return False

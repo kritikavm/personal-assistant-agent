@@ -333,6 +333,12 @@ def _checks_line(prefs) -> str:
         return "WARN  Reminder checks: the installed check times differ from the open tasks' deadlines; run `assistant schedule install`"
     if not have:
         return "OK    Reminder checks: none pending, and no checks job is installed"
+    try:
+        is_loaded = schedule.loaded(label=schedule.CHECKS_LABEL)
+    except Exception as e:  # noqa: BLE001
+        return f"WARN  Reminder checks: couldn't ask launchd about the checks job ({e.__class__.__name__})"
+    if not is_loaded:
+        return "WARN  Reminder checks: installed but not loaded in launchd, so no check runs; run `assistant schedule install`"
     return f"OK    Reminder checks: {len(dated_have)} pending in the next 7 days" + (", plus the 16:00 job check" if jobs_on else "")
 
 
@@ -1195,7 +1201,7 @@ def run_scheduled() -> None:
 @check_app.command("scheduled")
 def check_scheduled_command() -> None:
     """The reminder-time checks (M19, FR-67, FR-69; no AI, no calendar). launchd runs it at each pending check time:
-    deadline reminders only for tasks still open, the 16:00 job check when jobs are on, then the next schedule."""
+    deadline reminders only for tasks still open, and the 16:00 job check when jobs are on. It never reloads its own job."""
     from assistant.flows.reminder_check import check_deadlines, check_jobs, job_check_due
 
     data_dir = config.default_data_dir()
@@ -1212,10 +1218,9 @@ def check_scheduled_command() -> None:
                 jobs = None
                 if start.prefs.jobs.enabled and start.jobs_scopes and job_check_due(now, start.prefs):
                     jobs = check_jobs(data_dir, start.prefs, now, sheets=sheets_client(data_dir), reminders=reminders_client(), log=log, clock=clock)
-                try:
-                    refresh_schedule(data_dir, start.prefs, now, bool(start.prefs.jobs.enabled and start.jobs_scopes), log)
-                except Exception as e:  # noqa: BLE001 - the next run or task change tries again
-                    log.event("schedule_refresh_failed", error_code=e.__class__.__name__)
+                # No schedule refresh here (2026-12-04): reloading the checks job from inside it stops this process
+                # before the reload, leaving the job unloaded. Its own past entry needs no reload (a dated entry next
+                # fires a year later); the next daily run, task command or `schedule install` sets the schedule.
         except RunLockedError as e:
             log.event("reminder_check", status="locked")
             typer.echo(f"Skipped: {e}")

@@ -50,7 +50,7 @@ _STRING_FIELDS = {
     "event_id": _EVENT_ID,
     "source_id": _SOURCE_ID,
     "reminder_id": _REMINDER_ID,
-    "key": rf"(?:meeting|task|birthday|brief|timed|urgent):{_SOURCE_ID}:{_DATETIME}|plan:{_BRIEF_ID}|job:{_JOB_SOURCE_ID}",  # plan:<date> (M17), job:<row>:<date>:<slot> (M18)
+    "key": rf"(?:meeting|task|birthday|brief|timed|urgent):{_SOURCE_ID}:{_DATETIME}|plan:{_BRIEF_ID}|job:{_JOB_SOURCE_ID}|deadline:{_TASK_ID}",  # plan:<date> (M17), job:<row>:<date>:<slot> (M18), deadline:<task> (M19)
     "error_code": r"[A-Za-z][A-Za-z0-9_]{0,63}",  # exception class names and fixed codes
     "date": r"\d{4}-\d{2}-\d{2}",
     "check_time": r"\d{2}:\d{2}",  # an urgent re-check time (M17, FR-41)
