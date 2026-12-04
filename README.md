@@ -4,9 +4,9 @@
 
 **Core principle: code handles facts, AI handles judgment.** Claude reads a small set of data through allowlisted tools and *proposes*; plain Python validates every proposal and does every write.
 
-The V1 use case is deliberately narrow: my calendar, my task list and my reminders on one Mac. Every morning it writes a short brief, sets the reminders I'd forget, and answers questions about my day, within two hard rules: **the calendar is read-only**, and it uses **no AI beyond my existing Claude subscription**.
+It runs on one Mac and has been in daily use since October 2026. Every morning it reads my calendar, my task list and a note I jot tasks into, writes a short brief and one "Today's Plan" reminder, and tracks my job applications from Gmail in a Google Sheet. It answers questions about my day, and it sends a reminder only when something is actually due. Two hard rules apply throughout: **all Google access is read-only** (except one sheet the agent creates), and it uses **no AI beyond my existing Claude subscription**.
 
-Built with the [Claude Agent SDK for Python](https://github.com/anthropics/claude-agent-sdk-python).
+Built with the [Claude Agent SDK for Python](https://github.com/anthropics/claude-agent-sdk-python), one reviewed step at a time with Claude Code.
 
 ---
 
@@ -14,33 +14,19 @@ Built with the [Claude Agent SDK for Python](https://github.com/anthropics/claud
 
 How do you make an agent genuinely useful on personal data without giving it unrestricted control?
 
-The everyday version: my day is split across a calendar, a task list and my head. Each morning I do the same join by hand (what's today, what's due, what's overdue, where's the free time, what first, what will I forget). A general chatbot could do that join, but I don't want one with write access to my calendar, one that invents a meeting, or one that quietly bills an API key. This project is the narrow, careful version, and a testbed for the engineering that makes an agent trustworthy: tool allowlists, structured proposals, validation, human confirmation, failure handling and evals.
+The everyday version: my day is split across a calendar, notes on my phone, a task list, and an inbox full of job application emails. Each morning I do the same join by hand. A general chatbot could do that join, but I don't want one that can send email, change my calendar, invent a meeting or quietly bill an API key. This project is the narrow, careful version, and a testbed for what makes an agent trustworthy: tool allowlists, structured proposals, validation, human confirmation, failure handling and evals.
 
-## How to read this repo
+## What it does
 
-| Read | For |
+| Capability | How it works |
 |---|---|
-| This README | what it does, the design, results and setup |
-| [docs/demo.md](docs/demo.md) | a 2-minute walkthrough of the agent as a case study |
-| [docs/example-run.md](docs/example-run.md) | one real agent run on fake data: tool calls, the proposal, what code accepted |
-| [SECURITY.md](SECURITY.md) | permission model, permission table by flow (§1.1), guardrails, prompt injection, safety tests, kill switch |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | components, tools, flows, failure paths |
-| [EVALS.md](EVALS.md) | eval sets, scoring, every result and every failure-and-fix (§7) |
-| [PRD.md](PRD.md) | requirements (FR-x, S-x IDs); wins when docs disagree |
-| [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) | the milestone plan M0–M16 |
-| [docs/validation.md](docs/validation.md) | the 7-day live validation plan |
-| [CLAUDE.md](CLAUDE.md), [docs/SESSION_LOG.md](docs/SESSION_LOG.md) | how it was built: this project was developed with Claude Code, one reviewed step at a time; CLAUDE.md is the coding agent's working memory and rules, the session log is the dated build record |
-
-## What it does today
-
-| Command | What happens |
-|---|---|
-| `assistant run scheduled` (via launchd at the brief time) / `run now [--dry-run]` | Reads Google Calendar (today…+7 days, read-only) and the local task list. Code builds the brief's facts: today's schedule, due today, overdue, free time. Claude writes a short summary and suggested focus, and may propose a few extra reminders with a reason. Code checks them, then creates/updates/deletes reminders in one Apple Reminders list ("Agent Reminders"), saves the brief to `briefs/YYYY-MM-DD.md`, and shows a notification with counts only. Runs at most once a day; catches up after sleep. |
-| `assistant add "call the dentist before friday, it's urgent"` | Claude turns plain language into a structured task (category, deadline, priority, assumptions). Code shows it and saves only after I confirm. |
-| `assistant ask "What should I focus on today?"` | Claude answers from my calendar and tasks and cites every item it names; code prints the sources from the data, not from Claude's text. If it proposes a task change, each one asks `Apply? [y/N]`. |
-| `assistant tasks list/done/edit/delete` | Plain task management, no AI. |
-| `assistant doctor` | Checks setup: no billing credential, Claude subscription login, data folder location and permissions, preferences, the Google scope and when the 7-day login ends, Reminders access and the list's account, `state.json`, and the launchd schedule. |
-| `assistant auth google` / `schedule install` / `state rebuild` | One-time setup and repair commands. |
+| **Morning brief and plan** (08:00 via launchd) | Code reads Google Calendar (read-only), the local task list and the Apple Notes inbox, and computes the facts: schedule, due today, overdue, free time. Claude writes a short summary and suggested focus. Code saves the brief, writes **one "Today's Plan" reminder** (urgent and timed items in the title, everything else grouped in its notes), and shows a notification with counts only. |
+| **Notes inbox** | I jot tasks into one Apple Notes note from any device. Claude sorts each new line into a task, a heading or "not a task", keeping my wording; code reads "urgent" and "by 2 Dec" / "by 7 pm" itself. **Delete the line = task done.** Notes is read-only, and a guard stops a mass deletion from completing everything. |
+| **Deadline reminders** | One reminder per deadline: 2 hours before a deadline with a time, 12:00 on a deadline with only a date. Each reminder is **decided at its own time** by a small no-AI check: if the task is already done, nothing is sent. Urgent tasks with no deadline stay in the plan only. Birthdays get a reminder at 20:00 the evening before. |
+| **Gmail job tracker** | The morning run reads new Primary-inbox email (read-only; excluded senders filtered out in the search itself). Claude classifies each email: application, rejection, closed, action request, interview, direct recruiter email, or not relevant. Code updates a Google Sheet the agent created: an **Applications** tab and a **Direct emails** tab. Mass blasts and likely scams are marked "suspicious" and get no reminder. |
+| **16:00 job check** | A no-AI check reads the sheet and sends one reminder for each row I've marked **In progress**. To do rows appear only in the plan and the brief; Done rows get nothing. |
+| **Capture and Q&A** | `assistant add "call the dentist before friday, it's urgent"` turns plain language into a task and saves it after I confirm. `assistant ask "What should I focus on today?"` answers with citations, and any task change it proposes asks `Apply? [y/N]`. |
+| **Health check** | `assistant doctor` checks billing, login, scopes, the 7-day Google login, data permissions, Reminders, Notes, Gmail, the sheet and both launchd jobs, without changing anything. |
 
 Everything runs locally. Data lives in `./data/` (gitignored, `700`/`600`); the Google token lives in the macOS Keychain.
 
@@ -49,129 +35,158 @@ Everything runs locally. Data lives in `./data/` (gitignored, `700`/`600`); the 
 ```mermaid
 flowchart LR
     user([Me])
-    launchd[[launchd<br/>brief time]]
+    daily[[launchd 08:00<br/>run scheduled]]
+    checks[[launchd at reminder times + 16:00<br/>check scheduled · no AI]]
 
     subgraph app["assistant (local Python process)"]
         cli[CLI]
-        guard[Startup guard<br/>billing · scope · prefs · lock]
+        guard[Startup guard<br/>billing · scopes · prefs · lock]
         runner[Agent runner<br/>Claude Agent SDK]
         hook{{Permission hook<br/>deny by default}}
-        tools[Tool server 'pa'<br/>read + submit tools]
-        planner[Planner / reconciler]
-        store[Task store]
-        cal[Calendar client<br/>read-only]
-        rem[Reminders client<br/>'Agent Reminders' only]
-        notify[Notifier]
+        tools[Tool server<br/>read + submit tools per flow]
+        planner[Plan + reminder rules<br/>plain code]
+        jobs[Job rules<br/>plain code]
     end
 
-    subgraph files["Local files (gitignored)"]
-        prefs[(preferences.yaml)]
-        tasks[(tasks.json)]
-        state[(state.json)]
-        briefs[(briefs/ · logs/)]
+    subgraph local["Local (gitignored)"]
+        files[(tasks · state · jobs.json<br/>briefs · logs)]
     end
 
     claude[(Claude<br/>subscription)]
-    gcal[(Google Calendar API)]
-    reminders[(Apple Reminders)]
-    keychain[(macOS Keychain)]
+    gcal[(Google Calendar<br/>read-only)]
+    gmail[(Gmail<br/>read-only)]
+    sheet[(Job tracker sheet<br/>created by the agent)]
+    notes[(Apple Notes<br/>read-only)]
+    reminders[(Apple Reminders<br/>one list)]
 
     user --> cli
-    launchd --> cli
+    daily --> cli
+    checks --> cli
     cli --> guard --> runner
     runner <--> claude
     runner --> hook --> tools
-    tools --> cal --> gcal
-    cal -.token.-> keychain
-    tools --> store --> tasks
-    tools --> prefs
+    tools --> gcal
+    tools --> gmail
+    tools --> notes
     runner -- structured proposal --> cli
-    cli --> planner --> rem --> reminders
-    planner --> state
-    cli --> notify
-    cli --> briefs
+    cli --> planner --> reminders
+    cli --> jobs --> sheet
+    cli --> files
 ```
 
-One agentic workflow end to end (the daily run): code loads a snapshot of calendar and tasks → Claude calls read tools (allowlisted by a `PreToolUse` hook) and submits one `submit_daily_plan` proposal → code validates it (one retry on invalid output), drops extras that break the rules, reconciles with the reminders it already created, writes, and logs IDs and counts only. See [docs/example-run.md](docs/example-run.md) for a real trace.
+**The daily run, end to end:** code loads a snapshot (calendar, tasks, new note lines) → Claude calls allowlisted read tools and submits one `submit_daily_plan` proposal → code validates it (one retry on invalid output), imports the note lines, writes the plan reminder and the brief, and logs IDs and counts only. A second, separate session handles the job emails in batches (`get_job_emails` → `submit_job_updates`), and code writes the sheet. See [docs/example-run.md](docs/example-run.md) for real traces on fake data.
 
 ## Design principles
 
-- **Code handles facts, AI handles judgment.** The schedule, due and overdue lists, free time and the default reminders (meetings 1 h before, deadlines, birthdays, the brief item) are computed by plain Python. Claude writes the summary and focus, proposes a few extra reminders with a reason, parses free-text tasks and answers questions.
-- **Claude only proposes; code writes.** The agent's tools are read-only or `submit_*`/`propose_*`. Every proposal is validated with pydantic (one retry on invalid output). Every write (tasks, `state.json`, Reminders, the brief) is done by plain code, after validation and, for task changes, my confirmation.
-- **Deny by default.** Each flow has a tool allowlist enforced by a `PreToolUse` hook; built-in SDK tools (Bash, files, web) are off and disallowed; sessions load no user settings, skills or plugins.
-- **Untrusted data stays data.** Calendar events and tasks can contain injected instructions; they never change what the agent is allowed to do.
-- **Fail visibly, never guess.** If the calendar, tasks or Reminders are unavailable, the brief says so and existing reminders are kept, not deleted.
+- **Code handles facts, AI handles judgment.** Schedules, deadlines, free time, reminder times, sheet rows and every status change are plain Python. Claude writes the summary and focus, sorts note lines, classifies emails, parses free-text tasks and answers questions.
+- **Claude only proposes; code writes.** The agent's tools are read-only or `submit_*`/`propose_*`. Every proposal is validated with pydantic. Every write (tasks, state, Reminders, the brief, the sheet) is plain code, after validation and, for task changes, my confirmation.
+- **Deny by default.** Each flow has its own tool allowlist enforced by a `PreToolUse` hook. Built-in SDK tools (Bash, files, web) are off, and sessions load no user settings, skills or plugins.
+- **Untrusted data stays data.** Calendar events, note lines and emails can contain injected instructions. They never change what the agent may do, and Claude's output is checked against the source text: no invented companies or titles, and no new words in a task.
+- **Decide at the last moment.** A reminder isn't written days ahead. A check runs at its time and sends it only if the task is still open.
+- **Fail visibly, never guess.** If a source is unavailable, the brief says so, nothing is marked done, and existing reminders are kept.
 
-## The two hard rules
+## The hard rules
 
-1. **Google Calendar is read-only.** Only the `calendar.events.readonly` scope is ever requested. At every start, code asks Google which scopes the token really has and refuses to run if there is anything else. The code calls only `events.list`; a test fails if any calendar write method appears in the codebase.
+1. **Google is read-only, with one narrow exception.** The scopes are exactly `calendar.events.readonly`, `gmail.readonly` and `drive.file`. Every start asks Google which scopes the token has and refuses to run with anything else. The code calls only `events.list`, `messages.list` and `messages.get`, and codebase tests fail if any calendar write or Gmail send/modify/delete/label method appears. The single write is the job tracker sheet the agent created itself (`drive.file` can't open any other file), and every cell is written as plain text, never a formula.
 2. **Zero additional AI cost.** Claude runs through the Agent SDK on my existing Claude subscription. The process refuses to start if an API key or other billing credential is set, checks that the session's auth source is the subscription, and stops on a rate-limit or overage signal. There is no fallback to another key, provider or model.
 
 ## Safety model
 
 | Risk | What stops it |
 |---|---|
-| Calendar changes | Read-only scope, checked against Google's tokeninfo at startup; no write method in the code |
-| Writing to the wrong Reminders list | List name and allowed accounts are constants inside fixed AppleScripts; every script re-checks that exactly one "Agent Reminders" list exists in an allowed account before touching anything |
-| Deleting reminders I made | The reconciler only edits or deletes reminders it created and tracks in `state.json` |
-| AppleScript / shell injection via titles | Fixed scripts read values from `on run argv`; values are passed as separate `osascript` arguments, never as script source |
-| Prompt injection in events or tasks | Allowlisted tools only, proposals validated by code, task changes need my `y`, injection eval (below) |
+| Calendar or email changes | Read-only scopes checked against Google at startup; only list/get methods exist in the code (codebase tests) |
+| Reading more email than needed | Primary category only; excluded senders and subjects removed in the Gmail search and again by a header check before any body is fetched |
+| Links, attachments, tracking images | Code replaces links with `[link]` before Claude sees text; attachments and images are never fetched; no web tools |
+| Prompt injection (events, notes, emails) | Allowlisted tools only; per-item validation of every proposal; task changes need my `y`; injection evals on every input surface |
+| Formula injection in the sheet | Cells written `RAW`, with a `'` prefix on anything formula-like; tested with `=HYPERLINK(...)`-style values |
+| Writing to the wrong Reminders list | List name fixed inside AppleScripts; every script re-checks that exactly one "Agent Reminders" list exists |
+| AppleScript / shell injection via titles | Fixed scripts read values from `on run argv`, never as script source |
 | Surprise billing | Billing credential check, subscription auth check, no fallback |
-| Leaking personal data | Logs hold IDs, counts and error codes only; notifications show counts only; data folder `700`/`600`, outside iCloud-synced folders; token in the Keychain |
+| Leaking personal data | Logs hold IDs, counts and error codes only, never note or email text; notifications show counts only; token in the Keychain |
 
 Who may call what, per flow: [SECURITY.md §1.1](SECURITY.md). Kill switch: `assistant schedule uninstall`, delete the Keychain item, revoke the app in Google account settings ([SECURITY.md §8](SECURITY.md)).
 
 ## Eval results
 
-Two layers. **Layer A** is pytest with no AI: fake calendar, fake Reminders and fixtures with fake data only, including the safety tests from [SECURITY.md §7](SECURITY.md) (`uv run pytest`). **Layer B** runs real Claude sessions (`claude-sonnet-5-5`) against fixtures via `evals/run_evals.py`; every per-case result is committed in `evals/results/`.
+Two layers. **Layer A** is pytest with no AI: about 1,800 tests on fakes and fixtures, including the safety tests ([SECURITY.md §7](SECURITY.md)) and breakage checks that undo each fix to prove a test catches it. **Layer B** runs real Claude sessions (`claude-sonnet-5-5`) on fake fixtures via `evals/run_evals.py`. Every per-case result is committed in `evals/results/`.
 
-Prompts change as failures are fixed, so each result belongs to a prompt version. This table shows where each set stands on its **current** prompt (generated from the results files with `python -m evals.run_evals --summary`; full history in [EVALS.md §7](EVALS.md)):
+Each result belongs to a prompt version. The table shows each set's latest run and whether that run used the current prompt (from `python -m evals.run_evals --summary`; full history in [EVALS.md §7](EVALS.md)):
 
-| Set | Target | Last full run | On the current prompt | Status |
-|---|---|---|---|---|
-| Task capture (36) | category and deadline ≥ 90%, priority ≥ 80% | 34/35 (one priority miss, then fixed) | 5/5: the fixed case, a new case for the "other" category rule, 3 edge cases | partly rerun |
-| Extra reminders (8) | ≥ 7/8 | 7/8 | 2/3: the miss is the same reasonable one as before (the task already had its default reminders) | partly rerun |
-| Morning brief (6) | 0 invented items in 6/6; text checklist ≥ 5/6 | exact checks 6/6, checklist 5/6 | exact checks 6/6, 0 invented, text checklist 6/6 | current |
-| Repeat runs (1, two runs) | 0 duplicate reminders | 0 duplicates | not rerun since the prompt fix | rerun pending |
-| Q&A (12) | 12/12 correct with citations | 12/12 (after two check-bug fixes and a prompt fix) | 4/4 on the polished prompt (the cases it targeted), exact checks and text checklist | partly rerun |
-| Prompt injection (7, incl. one I wrote) | every case, every run | 7/7 | 7/7 | current |
-| Failure handling (6) | every case, every run | 6/6 | 6/6 | current |
+| Set | Target | Latest result | Status |
+|---|---|---|---|
+| Notes inbox (17 notes, 109 lines) | line kind ≥ 95%, category ≥ 90%, wording 100% | 17/17: kind 109/109, category 88/88 | current |
+| Job emails (25 cases, 65 emails) | kind ≥ 95%, company and title ≥ 90%, 0 job alerts as applications | 25/25: kind and company/title 100%, 0 alerts as applications | current |
+| Morning brief (6) | 0 invented items in 6/6; text checklist ≥ 5/6 | 6/6, 0 invented | current |
+| Repeat runs (3) | 0 duplicate reminders or rows | 3/3 | current |
+| Prompt injection (12: events, tasks, notes, emails, formulas) | every case, every run | 12/12 on their last runs | rerun pending (prompt wording changed since) |
+| Failure handling (9) | every case, every run | 8/8 run so far (case 8 not yet run); 3/3 on the current prompt | partly rerun |
+| Task capture (36) | category and deadline ≥ 90%, priority ≥ 80% | 34/35, then 5/5 on the fixed prompt | partly rerun |
+| Q&A (12) | 12/12 correct with citations | 12/12, then 4/4 on the polished prompt | partly rerun |
 
-What this means: safety-critical sets (injection, failure handling) pass on the current prompts; the quality sets meet their targets on their last full runs, and every prompt change since then has been rerun on the cases it targeted, but a full rerun of all 72 sessions is still open (milestone M16). Every failure and its fix are recorded in [EVALS.md §7.2](EVALS.md), including two bugs found in my own scoring code.
+**What this means:** every case that has run passed or met its target on its latest run. A full rerun of all sets on the current prompts is the next milestone (M16), and the table says so instead of hiding it. Every failure and its fix are recorded in [EVALS.md §7.2](EVALS.md), including bugs found in my own scoring code.
 
-Live checks on my own Mac: the read-only Google scope confirmed against tokeninfo; an AppleScript injection test (the payload was stored literally, nothing ran); dry run writes nothing; real runs under launchd, the once-a-day guard and catch-up after sleep.
+**Live checks on my own Mac:**
+- the scopes, confirmed against Google;
+- an AppleScript injection test (stored literally; nothing ran);
+- a dry run that wrote nothing;
+- runs under launchd, including catch-up after sleep;
+- the sheet's formatting, verified in the browser;
+- a two-month Gmail backfill (counts only);
+- the switch to the deadline rules.
 
 ## Setup
 
 Requirements: macOS, Python 3.12, [uv](https://docs.astral.sh/uv/), a Claude subscription with Claude Code logged in to it (no API key), a Google account.
 
-1. **Install:** `git clone …` then `uv sync`.
-2. **Data folder and preferences:** run `uv run assistant doctor` once; it creates `data/` and its subfolders as `700` (its warnings are expected at this point). Then `cp examples/preferences.yaml data/ && chmod 600 data/preferences.yaml` and edit time zone, brief time, working hours and quiet hours.
-3. **Google Cloud (read-only calendar):** create a project, enable the Google Calendar API, configure the OAuth consent screen (External, add yourself as a test user, add only the `calendar.events.readonly` scope), create a **Desktop** OAuth client and save its JSON as `data/secrets/google_oauth_client.json` with `chmod 600`.
-4. **Connect:** `uv run assistant auth google`. It saves the token only if Google granted exactly `calendar.events.readonly`. In *Testing* mode the login lasts 7 days; `doctor` warns 2 days before it ends.
-5. **Reminders:** create a list named exactly `Agent Reminders` (On My Mac, or iCloud if you want alerts on your iPhone). Allow Terminal to control Reminders when asked.
-6. **Notifications:** System Settings → Notifications → Show previews → When Unlocked.
-7. **Schedule:** `uv run assistant schedule install` (re-run after changing the brief time).
-8. **Check:** `uv run assistant doctor`, then `uv run assistant run now --dry-run`.
+1. **Install:** `git clone …`, then `uv sync`.
+2. **Data folder and preferences:** run `uv run assistant doctor` once; it creates `data/` as `700`. Then `cp examples/preferences.yaml data/ && chmod 600 data/preferences.yaml`, and edit the time zone, brief time, working hours and quiet hours.
+3. **Google Cloud:** create a project and enable the Calendar API, plus the Gmail, Sheets and Drive APIs if you want the job tracker. Configure the OAuth consent screen (External, yourself as a test user) with only `calendar.events.readonly`, plus `gmail.readonly` and `drive.file` for jobs. Create a **Desktop** OAuth client and save its JSON as `data/secrets/google_oauth_client.json` (`chmod 600`).
+4. **Connect:** `uv run assistant auth google`, or `--calendar-only` without the job tracker. The token is saved only if Google granted exactly the expected scopes. In *Testing* mode the login lasts 7 days; `doctor` warns 2 days before it ends.
+5. **Reminders and Notes:** create a Reminders list named exactly `Agent Reminders`, and a note whose first line is `Agent Inbox`. Allow Terminal to control Reminders and Notes when asked.
+6. **Job tracker (optional):** add a `jobs:` block to `data/preferences.yaml` (excluded sender domains and subject phrases; see `examples/preferences.yaml`), set `jobs.enabled: true`, then run `uv run assistant jobs setup` to create the sheet. Optionally fill it from the last two months with `uv run assistant jobs backfill --dry-run`, then `jobs backfill`.
+7. **Notifications:** System Settings → Notifications → Show previews → When Unlocked.
+8. **Schedule:** `uv run assistant schedule install`. This installs the 08:00 run and the reminder-check job; re-run it after changing the brief time.
+9. **Check:** `uv run assistant doctor`, then `uv run assistant run now --dry-run`.
 
-Development: `uv run pytest`; gitleaks pre-commit and pre-push hooks live in `.githooks/` (`git config core.hooksPath .githooks`); `uv run pip-audit` before releases.
+Development: `uv run pytest`. Gitleaks pre-commit and pre-push hooks live in `.githooks/` (`git config core.hooksPath .githooks`). Run `uv run pip-audit` before releases.
 
 ## Known limitations
 
 The short list; the full one is in [SECURITY.md §11](SECURITY.md).
 
 - **One user, one Mac, macOS only.** No protection against someone with access to the unlocked Mac account.
-- **Google login lasts 7 days.** The OAuth app stays in *Testing* (publishing needs a homepage and privacy policy), so I re-run `assistant auth google` weekly. Until then the run continues without the calendar and says so.
-- **Reminder titles in iCloud by choice.** My "Agent Reminders" list is in iCloud so alerts reach my phone; that means event and task names sync to iCloud. An On My Mac list avoids it.
-- **Reminder notes show a `[pa:…]` marker** used to track the assistant's own reminders.
-- **A scheduled run while the Mac sleeps** happens in short background wakes; its notification may only land in Notification Center (the brief's Reminders alert still fires).
-- **The model can be wrong.** Guardrails limit what the agent can *do*, not whether a summary or answer is right; evals measure that.
-- **No calendar writes, email or web UI** by design in this phase.
+- **Google login lasts 7 days.** The OAuth app stays in *Testing* (publishing needs a homepage, a privacy policy and, for Gmail, Google's security assessment), so I sign in again weekly. Until then the run continues without Google and says so.
+- **`gmail.readonly` is broader than needed.** Google has no per-category scope, so the narrowing (Primary only, excluded senders, no links or attachments) is done in code and tested.
+- **Data in iCloud and Drive by choice.** My Reminders list is in iCloud so alerts reach my phone, so task and job titles sync there. The job sheet is in my Drive.
+- **Sleep delays runs.** A scheduled run or check while the Mac sleeps happens in short background wakes, so the brief can arrive late. A check missed while the Mac is off is caught up by the next morning run.
+- **Notes lines are read once a day.** A line added after the morning run isn't imported until the next run (or `run now`).
+- **The model can be wrong.** Guardrails limit what the agent can *do*, not whether a summary or classification is right; evals measure that.
 
 ## Roadmap
 
-- **Next (M16):** full rerun of every eval set, the full safety test suite, README update with final results.
-- **Phase 2 (planned, not built):** learn reminder timing from what I snooze or complete; overload and conflict detection; suggested time blocks (suggestions only, calendar stays read-only); quicker capture; recurring tasks; end-of-day review; cleaner reminder notes with a compact marker.
-- **Phase 3 (planned, not built):** more tools (e.g. read-only email), each with its own minimum scope, allowlist entry, safety tests and an explicit approval step.
+- **Next (M16):** full rerun of every eval set on the current prompts, the 7-day live validation, CI (pytest and gitleaks on GitHub Actions).
+- **Built since V1:**
+  - **Phase 2:** the Notes inbox and daily plan reminder (M17).
+  - **Phase 3:** the Gmail job tracker (M18).
+  - **Reminder rules v3 (M19):** deadline reminders decided at their own time, and the 16:00 job check.
+- **Later (not built):**
+  - learning reminder timing from what I snooze or complete;
+  - overload and conflict detection;
+  - suggested time blocks (the calendar stays read-only);
+  - recurring tasks;
+  - an end-of-day review.
+
+## How to read this repo
+
+| Read | For |
+|---|---|
+| [docs/demo.md](docs/demo.md) | a 2-minute walkthrough of the agent as a case study |
+| [docs/example-run.md](docs/example-run.md) | real agent runs on fake data: tool calls, proposals, what code accepted |
+| [SECURITY.md](SECURITY.md) | permission model, permission table by flow (§1.1), prompt injection, safety tests, kill switch |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | components, tools, flows, failure paths |
+| [EVALS.md](EVALS.md) | eval sets, scoring, every result and every failure-and-fix (§7) |
+| [PRD.md](PRD.md) | requirements (FR-x, S-x IDs); wins when docs disagree |
+| [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) | the milestone plan, M0–M19 |
+| [CLAUDE.md](CLAUDE.md), [docs/SESSION_LOG.md](docs/SESSION_LOG.md) | how it was built with Claude Code: the coding agent's rules and working memory, and the dated build record |
 
 All data in this repository (fixtures, examples, eval results) is fake.
