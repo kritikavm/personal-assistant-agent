@@ -353,7 +353,7 @@ def test_deadline_keys_are_logged():
     from assistant.logging_setup import _allowed
 
     assert _allowed("key", "deadline:t-abc123")
-    assert not _allowed("key", "deadline:Sony Liv")
+    assert not _allowed("key", "deadline:streaming trial")
 
 
 def test_entries_compare_by_launchd_fields_only():

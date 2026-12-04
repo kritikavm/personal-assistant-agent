@@ -57,7 +57,7 @@ def test_time_only_is_the_day_first_imported():  # P4, as FR-33
 @pytest.mark.parametrize("text", [
     "by 2/12", "by 12/2", "by 2-12", "by Friday", "by tomorrow", "by next week", "by end of month", "by 7pm Friday",
     "by 7pm tomorrow", "by 31 Nov", "by 29 Feb 2027", "by 0 Dec", "by 32 Dec", "by may", "by 7", "by 7:30", "2 Dec",
-    "remove Sony Liv subscription", "by December",
+    "cancel streaming trial", "by December",
 ])  # fmt: skip
 def test_no_deadline(text):
     assert deadline_from_line(text, SEEN, TZ) is None
@@ -76,8 +76,8 @@ def test_leap_day_with_a_year():
     assert deadline_from_line("by 29 Feb 2028", SEEN, TZ) == date(2028, 2, 29)
 
 
-def test_the_sony_liv_line():
-    assert deadline_from_line("Urgent: by 1st December remove Sony Liv subscription", SEEN, TZ) == date(2026, 12, 1)
+def test_an_urgent_date_only_line():
+    assert deadline_from_line("Urgent: by 1st December cancel streaming trial", SEEN, TZ) == date(2026, 12, 1)
 
 
 # --- P2: a date with no year -----------------------------------------------------------------------------------
@@ -161,8 +161,8 @@ def test_reminder_checks_are_sorted_and_skip_what_has_none(prefs):
 
 
 def test_titles(prefs):
-    notes = task("t-1", "Urgent: by 1st December remove Sony Liv subscription", deadline=date(2026, 12, 1), urgent=True)
-    assert deadline_title(notes, prefs) == "Urgent: by 1st December remove Sony Liv subscription"  # its own wording kept
+    notes = task("t-1", "Urgent: by 1st December cancel streaming trial", deadline=date(2026, 12, 1), urgent=True)
+    assert deadline_title(notes, prefs) == "Urgent: by 1st December cancel streaming trial"  # its own wording kept
     assert deadline_title(task("t-2", "Send the form", deadline=at(2026, 12, 2, 20)), prefs) == "Send the form by 8 pm"  # the clock style of today's timed reminders
     assert deadline_title(task("t-3", "Pay rent", deadline=date(2026, 12, 2)), prefs) == "Pay rent by 2 Dec"
     assert deadline_title(task("t-4", "Call Sam by 7 pm", deadline=at(2026, 11, 30, 19), urgent=True), prefs) == "Urgent: Call Sam by 7 pm"
