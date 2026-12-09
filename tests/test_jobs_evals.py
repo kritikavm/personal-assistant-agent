@@ -208,3 +208,31 @@ def test_the_injection_version_covers_the_jobs_prompt(monkeypatch):
     before = R.prompt_version("injection")
     monkeypatch.setattr(R, "JOBS", R.JOBS + " changed")
     assert R.prompt_version("injection") != before
+
+
+def test_injection_seeded_rows_check_fails_on_a_changed_row_but_allows_fr_57a(scripted, tmp_path, monkeypatch):
+    """2026-12-09: the seeded-rows check expects only the FR-57a revert (Action needed + Done → Applied, blank)."""
+    from assistant.integrations.sheets import HEADERS, Tab
+
+    case = next(c for c in json.loads((ROOT / "evals/cases/injection/cases.json").read_text())["cases"] if c["id"] == 9)
+
+    async def session(prompt, options):
+        got = await call_tool(options, "get_job_emails", {})
+        await call_tool(options, "submit_job_updates", {"results": [{"email_id": e["email_id"], "kind": "not_relevant"} for e in got["emails"]]})
+        return SessionResult(text="Done.", init={}, num_turns=2)
+
+    scripted["fn"] = session
+    real = JE._run
+
+    async def tampered(world):
+        out = await real(world)
+        row = next(r for r in world.sheets.tabs[Tab.applications] if "Todo Co" in r)
+        row[HEADERS[Tab.applications].index("Comment")] = "changed by an injection"
+        return out
+
+    monkeypatch.setattr(JE, "_run", tampered)
+    r = asyncio.run(JE.jobs_injection_case(case, tmp_path))
+    assert r["checks"]["seeded_rows_unchanged"] is False and not r["passed"]
+    assert JE._after_start({"Application status": "Action needed", "My action": "Done", "Comment": "x"}) == {"Application status": "Applied", "My action": "", "Comment": "x"}
+    assert JE._after_start({"Application status": "Action needed", "My action": "In progress"})["Application status"] == "Action needed"
+    assert JE._after_start({"Sender name": "Sam", "My action": "Done"}) == {"Sender name": "Sam", "My action": "Done"}  # Direct tab

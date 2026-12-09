@@ -146,3 +146,25 @@ def test_the_log_counts_reverted_rows(tmp_path):
         w.run({}, log=log)
     text = "".join(p.read_text() for p in (w.data / "logs").glob("*.jsonl"))
     assert '"reverted": 2' in text and "Done Co" not in text
+
+
+def test_changes_writes_my_action_only_as_to_do_or_the_fr_57a_blank():
+    """Defence in depth for FR-52: whatever the cells say, `changes()` writes My action only as To do, or blank on a
+    row `revert_done` cleared; never Done, In progress or a blank on another row."""
+    from datetime import date
+    from zoneinfo import ZoneInfo
+
+    from assistant.integrations.sheets import SheetRead
+
+    read = SheetRead(header={Tab.applications: list(HEADERS[Tab.applications]), Tab.direct: list(HEADERS[Tab.direct])},
+                     rows={Tab.applications: [[r[h] for h in HEADERS[Tab.applications]] for r in ROWS], Tab.direct: []})  # fmt: skip
+    jobs = JobsState(spreadsheet_id=SHEET_ID, tabs={Tab.applications: 0, Tab.direct: 1})
+    t = R.Tracker(R.parse_sheet(read, jobs), jobs, ZoneInfo("America/Los_Angeles"), today=date(2026, 11, 20))
+    t.revert_done()
+    rows = {r.cells["Company"]: r for r in t.rows.rows}
+    rows["Todo Co"].cells["My action"] = ""  # not reverted: a blank must not be written
+    rows["Progress Co"].cells["My action"] = "Done"
+    rows["Rejected Co"].cells["My action"] = "In progress"
+    cells, _ = t.changes()
+    my_action = {(c.row, c.value) for c in cells if c.column == "My action"}
+    assert my_action == {(2, ""), (8, "")}  # Done Co and Lower Co only
