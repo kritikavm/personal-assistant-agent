@@ -235,3 +235,19 @@ def test_the_16_00_check_reminds_in_progress_direct_rows_only(tmp_path):
     parsed = parse_sheet(w.sheets.read(SHEET_ID), w.jobs())
     working = [r.row_id for r in parsed.rows if needs_action(r, w.jobs()) and r.get("My action").strip() == "In progress"]  # as check_jobs does
     assert working == ["r-000001"]
+
+
+def test_new_rows_never_carry_my_action():
+    """Defence in depth: even if a rule put a value in a new row's My action, the append leaves it out."""
+    from datetime import date
+    from zoneinfo import ZoneInfo
+
+    from assistant.integrations.sheets import SheetRead
+
+    read = SheetRead(header={Tab.applications: APPS, Tab.direct: DIRECT}, rows={Tab.applications: [], Tab.direct: []})
+    jobs = JobsState(spreadsheet_id=SHEET_ID, tabs={Tab.applications: 0, Tab.direct: 1})
+    t = R.Tracker(R.parse_sheet(read, jobs), jobs, ZoneInfo("America/Los_Angeles"), today=date(2026, 11, 20))
+    for tab, value in ((Tab.applications, "In progress"), (Tab.direct, "Done")):
+        t._new_row(tab, {"Comment": "x", "My action": value})
+    _, appends = t.changes()
+    assert len(appends) == 2 and all("My action" not in a.values for a in appends)
