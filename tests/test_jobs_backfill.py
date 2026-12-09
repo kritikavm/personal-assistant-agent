@@ -137,7 +137,7 @@ def test_last_read_never_moves_back(tmp_path):
     assert backfill(w, apps_script(w)).done and w.jobs().last_read == later
 
 
-def test_to_do_only_for_requests_from_the_last_3_days_and_backfilled_blanks_not_flagged(tmp_path):
+def test_backfilled_requests_are_open_with_my_action_blank(tmp_path):
     w = World(tmp_path, "mail_backfill", now=NOW)
     mail = load_mailbox("mail_backfill")
     results = {m["gmail_id"]: {"kind": "application", "company": f"Backfill {m['subject'][-1]}", "job_title": "Analyst"} for m in mail if m["subject"].startswith("Application")}
@@ -145,9 +145,9 @@ def test_to_do_only_for_requests_from_the_last_3_days_and_backfilled_blanks_not_
         results[m["gmail_id"]] = {"kind": "action_request", "company": f"Ask {n}", "comment": "complete an assessment"}
     r = backfill(w, w.script(results))
     actions = {row["Company"]: row["My action"] for row in w.apps() if row["Company"].startswith("Ask")}
-    assert r.done and actions == {"Ask 1": "To do", "Ask 3": "To do", "Ask 10": ""}
+    assert r.done and actions == {"Ask 1": "", "Ask 3": "", "Ask 10": ""}  # FR-57b: My action blank, however recent
     daily = asyncio.run(run_jobs(w.data, w.prefs, NOW + timedelta(minutes=5), gmail=w.gmail, sheets=w.sheets, classify=w.script({})))
-    assert daily.unknown == [] and daily.reminders == []  # M19 (FR-69): no job reminders from the jobs step; To do rows get none
+    assert daily.reminders == []  # M19 (FR-69): no job reminders from the jobs step; blank rows get none
 
 
 def test_no_sheet_yet_stops_before_reading(tmp_path):

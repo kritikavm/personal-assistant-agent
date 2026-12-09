@@ -2,7 +2,7 @@
 
 Claude proposes one result per email (`JobResult`); `check_results` validates them (S-29); the code rules
 after Claude (FR-50a) run; then `Tracker` applies each result to the rows read from the sheet and
-collects the only writes the agent may make: its own columns, and My action only to "To do".
+collects the only writes the agent may make: its own columns, and My action only cleared to blank (FR-57b).
 """
 
 import re
@@ -21,6 +21,7 @@ from assistant.integrations.sheets import (
     COMPANY,
     DATE_APPLIED,
     DATE_RECEIVED,
+    EMAIL_STATUS,
     EMAIL_SUBJECT,
     HEADERS,
     JOB_ID,
@@ -44,8 +45,9 @@ from assistant.schemas import JobsPrefs, _Strict
 APPLIED, ACTION_NEEDED, REJECTED, CLOSED = "Applied", "Action needed", "Rejected", "Closed"
 FINAL = (REJECTED, CLOSED)  # Q8
 OPEN = (APPLIED, ACTION_NEEDED)
-TO_DO, IN_PROGRESS, DONE = "To do", "In progress", "Done"
-REMINDING = (TO_DO, IN_PROGRESS)  # Q10: only these keep the reminders
+TO_DO, IN_PROGRESS, DONE, IGNORE = "To do", "In progress", "Done", "Ignore"  # To do: only a leftover the agent wrote before FR-57b
+REPLIED, IGNORED = "Replied", "Ignored"  # Email status (Direct emails, FR-57b); Action needed is shared with Applications
+REMINDING = (IN_PROGRESS,)  # FR-69: only In progress gets the 16:00 reminder
 NOT_STATED = "not stated"
 NO_MATCH = "no matching application"  # Q7
 PREVIOUSLY_FINAL = "check: company previously rejected"  # Q8, company only (2026-11-25)
@@ -320,8 +322,9 @@ class Counts:
     checks: int = 0  # Q8, company only: a new row to check, the company has only Rejected or Closed rows
     not_relevant: int = 0
     not_understood: int = 0
-    reviews: int = 0  # review rows added for not-understood emails (Tab 2, To do, no reminders; 2026-11-30)
-    reverted: int = 0  # FR-57a: Action needed + Done → Applied, My action blank (2026-12-09)
+    reviews: int = 0  # review rows added for not-understood emails (Tab 2, Action needed, My action blank; 2026-11-30, FR-57b)
+    reverted: int = 0  # FR-57a/b: Done → Applied or Replied, Ignore → Ignored, My action blank (2026-12-09)
+    migrated: int = 0  # FR-57b: a Direct row's empty Email status set to Action needed (first run after the upgrade)
 
 
 class Tracker:
@@ -329,34 +332,50 @@ class Tracker:
 
     def __init__(self, rows: Rows, jobs: JobsState, tz: ZoneInfo, *, origin: RowOrigin = RowOrigin.run, today: date, reminder_days: int | None = None):
         self.rows, self.jobs, self.tz, self.origin, self.today = rows, jobs, tz, origin, today
-        self.reminder_days = reminder_days  # backfill (FR-60): To do only for asks this recent
+        self.reminder_days = reminder_days  # backfill (FR-60); unused since FR-57b (My action is always blank)
         self.counts = Counts()
         self.events: list[tuple[str, str]] = []  # (what happened, row_id), for the brief (FR-61)
-        self.reverted: set[str] = set()  # FR-57a: rows whose My action this run clears (the only blank it writes)
+        self.cleared: set[str] = set()  # rows whose My action this run clears: the only My action write (FR-57b)
+        self.has_status = EMAIL_STATUS in rows.optional.get(Tab.direct, ())  # the Direct tab has the Email status column
 
-    def revert_done(self) -> None:
-        """FR-57a (2026-12-09): before any email is applied, an Applications row with Action needed and My action Done
-        goes back to Applied with My action blank (the row turns white). Comment and Email subject stay. A later email
-        in the same run can ask again. In progress, Rejected, Closed and the Direct emails tab are untouched."""
-        for row in self.rows.tab(Tab.applications):
-            if row.get(STATUS).strip() == ACTION_NEEDED and row.get(MY_ACTION).strip().casefold() == DONE.casefold():
-                row.cells[STATUS] = APPLIED
-                row.cells[MY_ACTION] = ""
+    def _clear(self, row: Row) -> None:
+        if row.get(MY_ACTION).strip():
+            row.cells[MY_ACTION] = ""
+            self.cleared.add(row.row_id)
+
+    def start(self) -> None:
+        """FR-57a, FR-57b (2026-12-09), before any email is applied, so a new message in this run wins.
+        Applications: Action needed + Done → Applied (white), My action blank; Comment and Email subject stay.
+        Direct emails (with the Email status column): Done → Replied, Ignore → Ignored, My action blank; an empty
+        Email status (the first run after the upgrade) → Action needed. Either tab: a leftover To do → blank.
+        In progress, Rejected and Closed are untouched."""
+        for row in self.rows.rows:
+            action = row.get(MY_ACTION).strip().casefold()
+            if row.tab is Tab.applications:
+                if row.get(STATUS).strip() == ACTION_NEEDED and action == DONE.casefold():
+                    row.cells[STATUS] = APPLIED
+                    self._clear(row)
+                    self._clear_ask(row)
+                    self.counts.reverted += 1
+            elif self.has_status and action in (DONE.casefold(), IGNORE.casefold()):
+                row.cells[EMAIL_STATUS] = REPLIED if action == DONE.casefold() else IGNORED
+                self._clear(row)
                 self._clear_ask(row)
-                self.reverted.add(row.row_id)
                 self.counts.reverted += 1
+            elif self.has_status and not row.get(EMAIL_STATUS).strip():
+                row.cells[EMAIL_STATUS] = ACTION_NEEDED
+                self.counts.migrated += 1
+            if row.get(MY_ACTION).strip().casefold() == TO_DO.casefold():
+                self._clear(row)
 
     # -- helpers
 
     def _day(self, email: Email) -> date:
         return email.headers.date.astimezone(self.tz).date()
 
-    def _sets_to_do(self, email: Email) -> bool:
-        return self.reminder_days is None or self._day(email) >= self.today - timedelta(days=self.reminder_days)
-
     def _new_row(self, tab: Tab, cells: dict[str, str], **meta: Any) -> Row:
         rid = self.jobs.next_row_id({r.row_id for r in self.rows.rows})
-        full = {h: "" for h in HEADERS[tab]} | cells | {ROW_ID: rid}
+        full = {h: "" for h in HEADERS[tab]} | ({EMAIL_STATUS: ""} if tab is Tab.direct and self.has_status else {}) | cells | {ROW_ID: rid}
         row = Row(tab, rid, None, full)
         self.rows.rows.append(row)
         self.jobs.rows[rid] = JobRow(tab=tab, origin=self.origin, **meta)
@@ -369,10 +388,14 @@ class Tracker:
             row.cells[EMAIL_SUBJECT] = cell_text(email.headers.subject)
 
     def _ask(self, row: Row, email: Email, deadline: date | datetime | None) -> None:
+        """A new message that needs me (FR-57b): the open ask is recorded, My action cleared (the new message wins over
+        In progress, Done or Ignore), and on Direct emails the Email status set to Action needed. The caller sets the
+        Applications status."""
         meta = self.jobs.rows[row.row_id]
         self.jobs.rows[row.row_id] = meta.model_copy(update={"action_since": self._day(email), "deadline": deadline})
-        if self._sets_to_do(email):
-            row.cells[MY_ACTION] = TO_DO
+        self._clear(row)
+        if row.tab is Tab.direct and self.has_status:
+            row.cells[EMAIL_STATUS] = ACTION_NEEDED
 
     def _clear_ask(self, row: Row) -> None:
         meta = self.jobs.rows[row.row_id]
@@ -400,7 +423,7 @@ class Tracker:
         return bool(same) and all(row.get(STATUS) in FINAL for row in same)
 
     def _check_row(self, email: Email, c: Checked) -> None:
-        """A request or interview naming only a company whose rows are all final: a new row to check, To do,
+        """A request or interview naming only a company whose rows are all final: a new row to check, Action needed,
         listed in the brief. Missing a real request is worse than an extra row."""
         r = c.result
         row = self._new_row(Tab.applications, {
@@ -415,13 +438,14 @@ class Tracker:
     def review(self, email: Email) -> None:
         """An email whose result was still invalid after the retry, or left out: never dropped silently
         (decided 2026-11-30). A Tab 2 row from the headers only (Claude's rejected output is never used),
-        My action To do (also in the backfill: its purpose is review), no open ask recorded, so no job
-        reminders and no "unknown action"; not linked to the thread, so it never touches another row."""
+        Email status Action needed and My action blank (FR-57b; also in the backfill: its purpose is review);
+        not linked to the thread, so it never touches another row."""
         h = email.headers
         row = self._new_row(Tab.direct, {
             SENDER: cell_text(h.from_name or h.from_domain), SUBJECT: cell_text(h.subject), DATE_RECEIVED: self._day(email).isoformat(),
-            COMMENT: NOT_UNDERSTOOD, MY_ACTION: TO_DO,
+            COMMENT: NOT_UNDERSTOOD,
         })  # fmt: skip
+        self._ask(row, email, None)  # FR-57b: Action needed, My action blank, an open ask (listed, like any new message)
         self.counts.not_understood += 1
         self.counts.reviews += 1
         self.events.append(("review", row.row_id))
@@ -515,7 +539,7 @@ class Tracker:
             self._clear_ask(row)
             self.counts.closures += 1
             self.events.append(("closed", row.row_id))
-        else:  # action_request (FR-55; a second request replaces the comment and sets To do again, Q8)
+        else:  # action_request (FR-55; a second request replaces the comment and clears My action again, Q8, FR-57b)
             row.cells[STATUS] = ACTION_NEEDED
             if not fresh or r.comment:
                 row.cells[COMMENT] = cell_text(r.comment or "action needed", COMMENT_MAX)
@@ -524,7 +548,8 @@ class Tracker:
             self.events.append(("action_request", row.row_id))
 
     def _direct(self, email: Email, c: Checked) -> None:
-        """FR-56, Q14: one row per Gmail thread. Suspicious: marked, no reminder, My action left blank."""
+        """FR-56, Q14: one row per Gmail thread. FR-57b: every new message, including a suspicious one or a "thanks"
+        reply (Claude's `asks_new` isn't used), sets Email status Action needed and clears My action."""
         r, h = c.result, email.headers
         rid = self.jobs.row_for_thread(email.thread_id)
         row = self.rows.by_id(rid) if rid else None
@@ -538,34 +563,29 @@ class Tracker:
                 SENDER: cell_text(h.from_name or h.from_domain), SUBJECT: cell_text(h.subject), DATE_RECEIVED: self._day(email).isoformat(), COMMENT: comment,
             }, thread_id=email.thread_id)
             self.counts.direct += 1
-            asks = r.asks_new is not False  # a first email that asks something
         else:
             row.cells[DATE_RECEIVED] = self._day(email).isoformat()
             if r.comment or r.suspicious:
                 row.cells[COMMENT] = comment
             self.counts.direct_updates += 1
-            asks = bool(r.asks_new)
-        if r.suspicious:
-            self._clear_ask(row)
-        elif asks:
-            self._ask(row, email, c.deadline)
+        self._ask(row, email, c.deadline)
         self.events.append(("suspicious" if r.suspicious else "direct", row.row_id))
 
     # -- the writes
 
     def changes(self) -> tuple[list[CellWrite], list[RowAppend]]:
-        """Only changed cells of the agent's own columns; My action only when it becomes To do (FR-52), or blank on a
-        row `revert_done` cleared (FR-57a). Never Done or In progress."""
+        """Only changed cells of the agent's own columns. My action only ever cleared to blank, on a row this run cleared
+        (FR-57b); never In progress, Done, Ignore or To do. New rows never carry My action."""
         cells: list[CellWrite] = []
         appends: list[RowAppend] = []
         for row in self.rows.rows:
             if row.sheet_row is None:
-                values = {h: v for h, v in row.cells.items() if v and (h != MY_ACTION or v == TO_DO)}
+                values = {h: v for h, v in row.cells.items() if v and h != MY_ACTION}
                 appends.append(RowAppend(row.tab, values))
                 continue
             for h in self.rows.columns(row.tab):
                 new, old = row.cells.get(h, ""), row.original.get(h, "")
-                if new == old or (h == MY_ACTION and not (new == TO_DO or (new == "" and row.row_id in self.reverted))):
+                if new == old or (h == MY_ACTION and not (new == "" and row.row_id in self.cleared)):
                     continue
                 cells.append(CellWrite(row.tab, row.sheet_row, h, new))
         return cells, appends
@@ -575,26 +595,22 @@ class Tracker:
 
 
 def needs_action(row: Row, jobs: JobsState) -> bool:
+    """Applications: status Action needed. Direct emails: Email status Action needed (FR-57b), or, before the
+    upgrade adds that column, the open ask recorded in jobs.json."""
     if row.tab is Tab.applications:
         return row.get(STATUS) == ACTION_NEEDED
+    if EMAIL_STATUS in row.cells:
+        return row.get(EMAIL_STATUS).strip() == ACTION_NEEDED
     meta = jobs.rows.get(row.row_id)
     return meta is not None and meta.action_since is not None
 
 
 def reminding_rows(rows: Rows, jobs: JobsState) -> list[Row]:
-    """Rows that get today's two reminders: an open ask with My action To do or In progress."""
+    """Rows the 16:00 job check reminds (FR-69): an open ask with My action In progress."""
     return [r for r in rows.rows if needs_action(r, jobs) and r.get(MY_ACTION).strip() in REMINDING]
 
 
-def unknown_actions(rows: Rows, jobs: JobsState) -> list[Row]:
-    """Q10, Q11: an open ask whose My action is blank or a typed value; a blank backfilled row is never flagged."""
-    out = []
-    for r in rows.rows:
-        action = r.get(MY_ACTION).strip()
-        if not needs_action(r, jobs) or action in (TO_DO, IN_PROGRESS, DONE):
-            continue
-        meta = jobs.rows.get(r.row_id)
-        if not action and meta is not None and meta.origin is RowOrigin.backfill:
-            continue
-        out.append(r)
-    return out
+def open_rows(rows: Rows, jobs: JobsState) -> list[Row]:
+    """Rows that need me (FR-57b): an open ask with My action blank (normal) or In progress. For the plan's
+    "Job actions" group and the brief."""
+    return [r for r in rows.rows if needs_action(r, jobs) and r.get(MY_ACTION).strip() in ("", IN_PROGRESS)]

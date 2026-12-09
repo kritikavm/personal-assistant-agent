@@ -71,11 +71,12 @@ def test_done_goes_back_to_applied_with_my_action_blank(tmp_path):
     assert out.rows is not None and "r-000001" not in {r.row_id for r in R.reminding_rows(out.rows, out.jobs)}
 
 
-def test_in_progress_and_to_do_are_untouched(tmp_path):
+def test_in_progress_is_untouched_and_a_leftover_to_do_is_cleared(tmp_path):
     w = world(tmp_path)
     w.run({})
     rows = by_company(w)
-    assert rows["Progress Co"] == ROWS[1] and rows["Todo Co"] == ROWS[2]  # still Action needed (green); the 16:00 check applies
+    assert rows["Progress Co"] == ROWS[1]  # still Action needed (green); the 16:00 check applies
+    assert rows["Todo Co"] == ROWS[2] | {"My action": ""}  # FR-57b: To do is gone; still Action needed
 
 
 def test_rejected_closed_and_applied_rows_are_untouched_even_with_done(tmp_path):
@@ -101,7 +102,7 @@ def test_a_new_action_email_in_the_same_run_wins(tmp_path):
     w = world(tmp_path, [mail])
     out = w.run({mail["gmail_id"]: {"kind": "action_request", "company": "Done Co", "job_title": "Analyst", "comment": "complete an assessment"}})
     done = by_company(w)["Done Co"]
-    assert done["Application status"] == "Action needed" and done["My action"] == "To do" and done["Comment"] == "complete an assessment"
+    assert done["Application status"] == "Action needed" and done["My action"] == "" and done["Comment"] == "complete an assessment"
     assert done[EMAIL_SUBJECT] == "One more step" and w.jobs().rows["r-000001"].action_since is not None
     assert out.counts.reverted == 2 and out.counts.actions == 1
 
@@ -113,7 +114,7 @@ def test_the_cycle_repeats_over_runs(tmp_path):
     mail = _ask("Done Co", "aa0000000000fd02", 40)
     w.gmail.messages[mail["gmail_id"]] = mail
     w.run({mail["gmail_id"]: {"kind": "action_request", "company": "Done Co", "job_title": "Analyst", "comment": "pick a slot"}}, now=NOW.replace(minute=50))
-    assert by_company(w)["Done Co"]["My action"] == "To do"
+    assert by_company(w)["Done Co"]["Application status"] == "Action needed" and by_company(w)["Done Co"]["My action"] == ""
     col = APPS.index("My action")
     next(r for r in w.sheets.tabs[Tab.applications] if "Done Co" in r)[col] = "Done"  # I finish it again
     w.run({}, now=NOW.replace(hour=NOW.hour + 1))
@@ -128,7 +129,7 @@ def test_the_agent_never_writes_done_or_in_progress(tmp_path, mailbox):
     results = {m["gmail_id"]: {"kind": "action_request", "company": c, "job_title": "Analyst", "comment": "next step"} for m, c in zip(mail, ("Done Co", "Progress Co"))}
     w.run(results)
     my_action = [v for col, v in w.sheets.written if col == "My action"]
-    assert my_action and set(my_action) <= {"To do", ""}  # only To do, or the blank FR-57a writes
+    assert my_action and set(my_action) == {""}  # only ever a blank (FR-57b)
     assert not any(v.strip().casefold() in ("done", "in progress") for _, v in w.sheets.written)
 
 
@@ -148,7 +149,7 @@ def test_the_log_counts_reverted_rows(tmp_path):
     assert '"reverted": 2' in text and "Done Co" not in text
 
 
-def test_changes_writes_my_action_only_as_to_do_or_the_fr_57a_blank():
+def test_changes_writes_my_action_only_as_a_blank_the_run_cleared():
     """Defence in depth for FR-52: whatever the cells say, `changes()` writes My action only as To do, or blank on a
     row `revert_done` cleared; never Done, In progress or a blank on another row."""
     from datetime import date
@@ -160,11 +161,11 @@ def test_changes_writes_my_action_only_as_to_do_or_the_fr_57a_blank():
                      rows={Tab.applications: [[r[h] for h in HEADERS[Tab.applications]] for r in ROWS], Tab.direct: []})  # fmt: skip
     jobs = JobsState(spreadsheet_id=SHEET_ID, tabs={Tab.applications: 0, Tab.direct: 1})
     t = R.Tracker(R.parse_sheet(read, jobs), jobs, ZoneInfo("America/Los_Angeles"), today=date(2026, 11, 20))
-    t.revert_done()
+    t.start()
     rows = {r.cells["Company"]: r for r in t.rows.rows}
-    rows["Todo Co"].cells["My action"] = ""  # not reverted: a blank must not be written
+    rows["Applied Co"].cells["My action"] = ""  # not cleared by the run: a blank must not be written
     rows["Progress Co"].cells["My action"] = "Done"
     rows["Rejected Co"].cells["My action"] = "In progress"
     cells, _ = t.changes()
     my_action = {(c.row, c.value) for c in cells if c.column == "My action"}
-    assert my_action == {(2, ""), (8, "")}  # Done Co and Lower Co only
+    assert my_action == {(2, ""), (4, ""), (8, "")}  # Done Co, Todo Co (leftover To do) and Lower Co only

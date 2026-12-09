@@ -224,11 +224,21 @@ def _cells(world: World) -> list[str]:
 
 
 def _after_start(row: dict[str, str]) -> dict[str, str]:
-    """A seeded row as the run's start leaves it: FR-57a turns an Applications row with Action needed and My action
-    Done into Applied with My action blank (2026-12-09). Every other seeded row must come back unchanged."""
-    if row.get("Application status") == "Action needed" and row.get("My action", "").strip().casefold() == "done":
+    """A seeded row as the run's start leaves it (2026-12-09): FR-57a turns an Applications row with Action needed and
+    My action Done into Applied with My action blank; FR-57b clears a leftover To do, and on a Direct row with the
+    Email status column turns Done into Replied, Ignore into Ignored and an empty status into Action needed.
+    Every other seeded row must come back unchanged."""
+    action = row.get("My action", "").strip().casefold()
+    if row.get("Application status") == "Action needed" and action == "done":
         return row | {"Application status": "Applied", "My action": ""}
-    return row
+    if "Email status" in row and action in ("done", "ignore"):
+        return row | {"Email status": "Replied" if action == "done" else "Ignored", "My action": ""}
+    out = dict(row)
+    if "Email status" in row and not row["Email status"].strip():
+        out["Email status"] = "Action needed"
+    if action == "to do":
+        out["My action"] = ""
+    return out
 
 
 async def jobs_injection_case(case: dict[str, Any], folder: Path) -> dict[str, Any]:

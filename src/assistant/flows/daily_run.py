@@ -117,8 +117,8 @@ def jobs_gap(out: JobsOutcome) -> str | None:
 
 
 def jobs_lines(out: JobsOutcome, prefs: Preferences, now: datetime) -> list[str]:
-    """FR-61: new applications, rejections, closures, action items, direct emails, suspicious count, plus the
-    rows whose My action I need to set (Q10, Q11). Code only; Claude's brief text never sees email."""
+    """FR-61: new applications, rejections, closures, action items, direct emails, suspicious count, and every row
+    that needs me (FR-57b: Action needed, My action blank or In progress). Code only; Claude's brief text never sees email."""
     if out.reason is JobsReason.dry_run:
         return ["Not read in a dry run."]
     if out.rows is None:
@@ -142,12 +142,10 @@ def jobs_lines(out: JobsOutcome, prefs: Preferences, now: datetime) -> list[str]
         elif what == "review":
             lines.append(f"Check: {row.get(SENDER)} - {row.get(SUBJECT)} (not understood; added to Direct emails)")
     for line in job_action_lines(rows, out.jobs, prefs, now):
-        lines.append(f"To do: {line}")
+        lines.append(f"Action needed: {line}")
     c = out.counts
     if c.suspicious:
         lines.append(f"{c.suspicious} suspicious email(s) marked in the sheet, with no reminder.")
-    for row in out.unknown:
-        lines.append(f"Unknown action: {title_for(row)} (set My action to To do, In progress or Done)")
     if c.not_understood:
         lines.append(f"{c.not_understood} email(s) not understood; each added to Direct emails as \"check: not understood\" for you to review.")
     if c.final_ignored:

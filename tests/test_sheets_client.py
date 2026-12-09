@@ -20,6 +20,8 @@ from assistant.integrations.sheets import (
     STATUSES,
     TAB_TITLES,
     CREATE_HEADERS,
+    EMAIL_STATUS,
+    EMAIL_STATUSES,
     EMAIL_SUBJECT,
     CellWrite,
     GoogleSheetsClient,
@@ -366,11 +368,14 @@ def test_create_adds_warning_dropdowns_and_the_green_rule_on_the_new_sheet_only(
     reqs = bu[1]["body"]["requests"]
     drops = [r["setDataValidation"] for r in reqs if "setDataValidation" in r]
     got = {(d["range"]["sheetId"], d["range"]["startColumnIndex"]): [v["userEnteredValue"] for v in d["rule"]["condition"]["values"]] for d in drops}
-    assert got == {(0, 4): list(STATUSES), (0, 6): list(MY_ACTIONS), (1, 4): list(MY_ACTIONS)}
+    assert got == {(0, 4): list(STATUSES), (0, 6): ["In progress", "Done"], (1, 4): ["In progress", "Done", "Ignore"], (1, 6): list(EMAIL_STATUSES)}
+    assert MY_ACTIONS == {Tab.applications: ("In progress", "Done"), Tab.direct: ("In progress", "Done", "Ignore")}  # no To do (FR-57b)
     assert all(d["rule"]["strict"] is False and d["rule"]["showCustomUi"] and d["range"]["startRowIndex"] == 1 for d in drops)  # warn, don't reject
-    (rule,) = [r["addConditionalFormatRule"]["rule"] for r in reqs if "addConditionalFormatRule" in r]
+    rule, direct = [r["addConditionalFormatRule"]["rule"] for r in reqs if "addConditionalFormatRule" in r]
     assert rule["booleanRule"]["condition"] == {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": '=$E2="Action needed"'}]}
     assert rule["ranges"] == [{"sheetId": 0, "startRowIndex": 1, "startColumnIndex": 0, "endColumnIndex": 9}]  # incl. Email subject
+    assert direct["booleanRule"]["condition"]["values"] == [{"userEnteredValue": '=$G2="Action needed"'}]  # Email status (FR-57b)
+    assert direct["ranges"] == [{"sheetId": 1, "startRowIndex": 1, "startColumnIndex": 0, "endColumnIndex": 7}]
     assert set(r for req in reqs for r in req) == {"setDataValidation", "addConditionalFormatRule"}
 
 
@@ -407,15 +412,20 @@ class FakeCreator(FakeSheets):
         self.fail = fail
         self.upgrades = 0
 
+    def missing_columns(self, spreadsheet_id):
+        self.calls.append(("headers", spreadsheet_id))
+        return [h for t, h in ((Tab.applications, EMAIL_SUBJECT), (Tab.direct, EMAIL_STATUS)) if h not in self.header[t]]
+
     def upgrade(self, spreadsheet_id):
         self.calls.append(("upgrade", spreadsheet_id))
         if self.fail:
             raise self.fail
-        if EMAIL_SUBJECT in self.header[Tab.applications]:
-            return False
-        self.upgrades += 1
-        self.header[Tab.applications].append(EMAIL_SUBJECT)
-        return True
+        added = self.missing_columns(spreadsheet_id)
+        for t, h in ((Tab.applications, EMAIL_SUBJECT), (Tab.direct, EMAIL_STATUS)):
+            if h in added:
+                self.header[t].append(h)
+        self.upgrades += bool(added)
+        return added
 
     def create(self, timezone, title="Job tracker"):
         from assistant.integrations.sheets import CreatedSheet
@@ -523,15 +533,19 @@ def test_doctor_before_setup(setup_world, monkeypatch):
 def test_doctor_ok_reads_headers_only(setup_world, monkeypatch):
     setup()
     setup_world.sheets.header[Tab.applications].append(EMAIL_SUBJECT)
+    setup_world.sheets.header[Tab.direct].append(EMAIL_STATUS)
     _, line = doctor_sheet_line(monkeypatch)
     assert line == "OK    Job sheet: found, not in the trash, both tabs and all columns present"
     assert [c[0] for c in setup_world.sheets.calls] == ["status", "headers"]  # never `read`
 
 
-def test_doctor_warns_while_email_subject_is_missing(setup_world, monkeypatch):
-    setup()  # the fake sheet is like mine: made before the column existed
+def test_doctor_warns_while_an_optional_column_is_missing(setup_world, monkeypatch):
+    setup()  # the fake sheet is made before both columns existed
     out, line = doctor_sheet_line(monkeypatch)
-    assert line == "WARN  Job sheet: found, not in the trash; the Applications tab has no Email subject column: run `assistant jobs setup --upgrade`"
+    assert line == "WARN  Job sheet: found, not in the trash; missing the Email subject and Email status column(s): run `assistant jobs setup --upgrade`"
+    setup_world.sheets.header[Tab.applications].append(EMAIL_SUBJECT)  # like mine: Email subject added on 2026-12-01
+    _, line = doctor_sheet_line(monkeypatch)
+    assert line == "WARN  Job sheet: found, not in the trash; missing the Email status column(s): run `assistant jobs setup --upgrade`"
     assert out.exit_code == 0 or "FAIL" in out.output.replace("FAIL  Gmail", "")  # a warning, never a failure on its own
 
 
@@ -585,8 +599,8 @@ def test_the_sheets_client_factory_uses_the_saved_tab_ids(tmp_path):
 
 
 def test_upgrade_adds_the_header_in_the_first_empty_column_bold_and_green():
-    g = FakeGoogle(tabs={APP: [list(HEADERS[Tab.applications]), ["", "2026-11-08", "Analyst", "Acme"]]})
-    assert client(g).upgrade(SID) is True
+    g = FakeGoogle(tabs={APP: [list(HEADERS[Tab.applications]), ["", "2026-11-08", "Analyst", "Acme"]], DIR: [[*HEADERS[Tab.direct], EMAIL_STATUS]]})
+    assert client(g).upgrade(SID) == [EMAIL_SUBJECT]
     assert g.values[APP][0][-1] == EMAIL_SUBJECT and len(g.values[APP][0]) == 9  # column I, after Row ID
     (up,) = g.calls("sheets.spreadsheets.values.batchUpdate")
     assert up[1]["body"] == {"valueInputOption": "RAW", "data": [{"range": f"'{APP}'!I1", "values": [[EMAIL_SUBJECT]]}]}
@@ -603,7 +617,7 @@ def test_upgrade_adds_the_header_in_the_first_empty_column_bold_and_green():
 
 def test_upgrade_uses_the_status_column_where_it_is_now():
     moved = ["Company", "Job ID", "Date applied", "Job title", "Notes (mine)", "Application status", "Comment", "My action", "Row ID"]
-    g = FakeGoogle(tabs={APP: [moved]})
+    g = FakeGoogle(tabs={APP: [moved], DIR: [[*HEADERS[Tab.direct], EMAIL_STATUS]]})
     client(g).upgrade(SID)
     rule = g.calls("sheets.spreadsheets.batchUpdate")[0][1]["body"]["requests"][1]["addConditionalFormatRule"]["rule"]
     assert rule["booleanRule"]["condition"]["values"] == [{"userEnteredValue": '=$F2="Action needed"'}] and rule["ranges"][0]["startColumnIndex"] == 9
@@ -612,9 +626,9 @@ def test_upgrade_uses_the_status_column_where_it_is_now():
 
 def test_upgrade_twice_changes_nothing_the_second_time():
     g = FakeGoogle()
-    assert client(g).upgrade(SID) is True
+    assert client(g).upgrade(SID) == [EMAIL_SUBJECT, EMAIL_STATUS]
     before = len(g.calls())
-    assert client(g).upgrade(SID) is False
+    assert client(g).upgrade(SID) == []
     assert not [c for c in g.calls()[before:] if "batchUpdate" in c[0]]
 
 
@@ -633,7 +647,7 @@ def test_upgrade_refuses_before_writing_anything(setup_, error):
 
 
 def test_upgrade_reports_when_only_the_formatting_failed():
-    g = FakeGoogle()
+    g = FakeGoogle(tabs={DIR: [[*HEADERS[Tab.direct], EMAIL_STATUS]]})
     g.errors["sheets.spreadsheets.batchUpdate"] = http_error(500)
     with pytest.raises(SheetsError, match="formatting_failed"):
         client(g).upgrade(SID)
@@ -653,7 +667,8 @@ def upgrade_cmd(*args, input=None):
 def test_cli_upgrade_asks_and_no_changes_nothing(setup_world):
     setup()
     out = upgrade_cmd(input="n\n")
-    assert "Add the Email subject column to the Applications tab of your job sheet? [y/N]" in out.output and "Nothing was changed." in out.output
+    assert "Add the Email subject column (Applications) and the Email status column (Direct emails" in out.output and "[y/N]" in out.output
+    assert "Nothing was changed." in out.output
     assert setup_world.sheets.upgrades == 0
 
 
@@ -661,12 +676,12 @@ def test_cli_upgrade_yes_adds_the_column(setup_world):
     setup()
     out = upgrade_cmd(input="y\n")
     assert out.exit_code == 0, out.output
-    assert "Added the Email subject column" in out.output and "Existing rows stay blank; each job's next email fills it." in out.output
+    assert "Added the Email subject column" in out.output and "Added the Email status column" in out.output and "Ignore → Ignored" in out.output
     assert setup_world.sheets.upgrades == 1 and EMAIL_SUBJECT in setup_world.sheets.header[Tab.applications]
     again = upgrade_cmd(input="y\n")
-    assert "already has an Email subject column" in again.output and setup_world.sheets.upgrades == 1
+    assert "already has every column" in again.output and setup_world.sheets.upgrades == 1
     log = "\n".join(p.read_text() for p in (setup_world.data / "logs").iterdir())
-    assert '"status": "upgraded"' in log and '"status": "already_upgraded"' in log and SID not in log
+    assert '"status": "upgraded"' in log and SID not in log
 
 
 def test_cli_upgrade_needs_a_sheet_and_not_new(setup_world):
@@ -692,7 +707,67 @@ def test_cli_upgrade_on_a_trashed_sheet_changes_nothing(setup_world):
 
 def test_cli_upgrade_formatting_failure_says_the_column_still_works(setup_world):
     setup()
-    setup_world.sheets.fail = SheetsError("formatting_failed")
+    setup_world.sheets.fail = SheetsError("formatting_failed:Email status")
     out = upgrade_cmd(input="y\n")
-    assert out.exit_code == 1 and "the column works anyway" in out.output
+    assert out.exit_code == 1 and "The Email status header was added" in out.output and "the column works anyway" in out.output
 
+
+
+# --- FR-57b (2026-12-09): the Email status column and the new My action dropdowns ---------------------------------
+
+
+def _existing():
+    """A sheet like mine: Email subject already added, data rows in both tabs, a column of my own on Direct emails."""
+    apps = [[*HEADERS[Tab.applications], EMAIL_SUBJECT], ["", "2026-11-08", "Analyst", "Acme", "Action needed", "form", "In progress", "r-000001", "Next step"]]
+    direct = [[*HEADERS[Tab.direct], "My notes"], ["Sam Lee", "Opportunity", "2026-11-18", "asking for resume", "Done", "r-000002", "call back"]]
+    return FakeGoogle(tabs={APP: [list(r) for r in apps], DIR: [list(r) for r in direct]}), apps, direct
+
+
+def test_upgrade_adds_email_status_without_touching_the_existing_sheet():
+    g, apps, direct = _existing()
+    assert client(g).upgrade(SID) == [EMAIL_STATUS]
+    assert g.values[APP] == apps  # Applications unchanged
+    assert g.values[DIR][0] == [*HEADERS[Tab.direct], "My notes", EMAIL_STATUS] and g.values[DIR][1] == direct[1]  # header in H; rows untouched
+    (up,) = g.calls("sheets.spreadsheets.values.batchUpdate")
+    assert up[1]["body"] == {"valueInputOption": "RAW", "data": [{"range": f"'{DIR}'!H1", "values": [[EMAIL_STATUS]]}]}
+    (fmt,) = g.calls("sheets.spreadsheets.batchUpdate")
+    reqs = fmt[1]["body"]["requests"]
+    kinds = [next(iter(r)) for r in reqs]
+    assert kinds == ["repeatCell", "setDataValidation", "addConditionalFormatRule", "setDataValidation", "setDataValidation"]
+    assert not {k for k in kinds} & {"deleteDimension", "insertDimension", "updateCells", "deleteConditionalFormatRule"}
+    drops = {(r["setDataValidation"]["range"]["sheetId"], r["setDataValidation"]["range"]["startColumnIndex"]): [v["userEnteredValue"] for v in r["setDataValidation"]["rule"]["condition"]["values"]]
+             for r in reqs if "setDataValidation" in r}  # fmt: skip
+    assert drops == {(1, 7): ["Action needed", "Replied", "Ignored"], (0, 6): ["In progress", "Done"], (1, 4): ["In progress", "Done", "Ignore"]}
+    assert all(r["setDataValidation"]["rule"]["strict"] is False for r in reqs if "setDataValidation" in r)  # old To do values warn, nothing is rejected
+    rule = reqs[2]["addConditionalFormatRule"]["rule"]
+    assert rule["booleanRule"]["condition"]["values"] == [{"userEnteredValue": '=$H2="Action needed"'}]
+    assert rule["ranges"] == [{"sheetId": 1, "startRowIndex": 1, "startColumnIndex": 0, "endColumnIndex": 8}]
+
+
+def test_upgrade_finds_my_action_where_it_is_now():
+    moved = ["Row ID", "My action", "Sender name", "Subject", "Date received", "Comment"]
+    g = FakeGoogle(tabs={APP: [[*HEADERS[Tab.applications], EMAIL_SUBJECT]], DIR: [moved]})
+    client(g).upgrade(SID)
+    reqs = g.calls("sheets.spreadsheets.batchUpdate")[0][1]["body"]["requests"]
+    drops = {(r["setDataValidation"]["range"]["sheetId"], r["setDataValidation"]["range"]["startColumnIndex"]) for r in reqs if "setDataValidation" in r}
+    assert drops == {(1, 6), (0, 6), (1, 1)}  # Email status in G, My action in B on Direct emails
+
+
+def test_upgrade_with_both_columns_missing_adds_both_and_a_second_time_nothing():
+    g = FakeGoogle()
+    assert client(g).upgrade(SID) == [EMAIL_SUBJECT, EMAIL_STATUS]
+    assert len(g.calls("sheets.spreadsheets.batchUpdate")) == 2
+    assert client(g).missing_columns(SID) == [] and client(g).upgrade(SID) == []
+
+
+def test_upgrade_email_status_refuses_without_my_action_before_writing():
+    g = FakeGoogle(tabs={APP: [[*HEADERS[Tab.applications], EMAIL_SUBJECT]], DIR: [[h for h in HEADERS[Tab.direct] if h != "My action"]]})
+    with pytest.raises(SheetsError, match="column_missing"):
+        client(g).upgrade(SID)
+    assert not [c for c in g.calls() if "batchUpdate" in c[0]]
+
+
+def test_a_new_direct_row_fills_email_status_after_the_upgrade():
+    g = FakeGoogle(tabs={DIR: [list(CREATE_HEADERS[Tab.direct])]})
+    client(g).write(SID, [], [RowAppend(Tab.direct, {"Sender name": "Sam", EMAIL_STATUS: "Action needed", ROW_ID: "r-000001"})])
+    assert g.values[DIR][1] == ["Sam", "", "", "", "", "r-000001", "Action needed"]

@@ -18,9 +18,9 @@ from assistant.jobs.rules import (
     norm_job_id,
     norm_title,
     parse_sheet,
+    open_rows,
     reminding_rows,
     sender_rules,
-    unknown_actions,
 )
 from assistant.jobs.store import JobsState, RowOrigin
 from assistant.planner import QuietOutcome, reconcile
@@ -197,26 +197,29 @@ def test_extra_columns_i_add_are_ignored():
 # --- My action (FR-57, Q10, Q11) ------------------------------------------------------------------------------
 
 
-def test_only_to_do_and_in_progress_remind():
+def test_only_in_progress_reminds_and_blank_is_normal():
+    """FR-57b (2026-12-09): the 16:00 check reminds In progress only; every open row (blank or In progress) is
+    listed for the plan and brief; there's no "unknown action" any more."""
     read, jobs = seeded()
     rows = parse_sheet(read, jobs)
-    assert sorted(r.row_id for r in reminding_rows(rows, jobs)) == ["r-000001", "r-000002", "r-000007"]
+    assert sorted(r.row_id for r in reminding_rows(rows, jobs)) == ["r-000002"]
+    assert sorted(r.row_id for r in open_rows(rows, jobs)) == ["r-000002", "r-000004", "r-000005"]  # To do, Done and "maybe" aren't
+    import assistant.jobs.rules as R
 
-
-def test_unknown_action_flags_blank_and_typed_values_but_never_a_blank_backfilled_row():
-    read, jobs = seeded()
-    rows = parse_sheet(read, jobs)
-    assert sorted(r.row_id for r in unknown_actions(rows, jobs)) == ["r-000004", "r-000006"]  # not r-000005 (backfill)
-    rows.by_id("r-000005").cells["My action"] = "later"  # a typed value on a backfilled row is still flagged
-    assert "r-000005" in {r.row_id for r in unknown_actions(rows, jobs)}
+    assert not hasattr(R, "unknown_actions")
 
 
 # --- Job reminders (FR-58, Q9) --------------------------------------------------------------------------
 
 
 def plan(now=NOW, prefs=P):
+    """The retired FR-58 planner (not called by the product since M19). Its seeded To do rows are set to In progress,
+    the only value that reminds since FR-57b, so the timing tests keep their sample rows."""
     read, jobs = seeded()
-    return plan_job_reminders(parse_sheet(read, jobs), jobs, prefs, now)
+    rows = parse_sheet(read, jobs)
+    for rid in ("r-000001", "r-000007"):
+        rows.by_id(rid).cells["My action"] = "In progress"
+    return plan_job_reminders(rows, jobs, prefs, now)
 
 
 def test_two_a_day_with_a_deadline_today_moving_the_second():
@@ -309,18 +312,22 @@ def test_job_keys_are_validated_in_state():
                        source_id="r-1:today", kind=ReminderKind.default, content_hash="0" * 64, item_type=ItemType.job)
 
 
-def test_changes_never_write_my_action_except_to_do():
-    """FR-52 guard: even if a rule set My action to something else, only "To do" is ever written."""
+def test_changes_never_write_my_action_except_a_blank_the_run_cleared():
+    """FR-52, FR-57b guard: whatever a rule puts in My action, only a blank on a row the run cleared is written;
+    never To do, In progress, Done or Ignore."""
     from assistant.jobs.rules import Tracker
 
     read, jobs = seeded()
     rows = parse_sheet(read, jobs)
     rows.by_id("r-000001").cells["My action"] = "Done"  # was To do
     rows.by_id("r-000004").cells["My action"] = "To do"  # was blank
-    rows.by_id("r-000002").cells["My action"] = ""  # was In progress
-    cells, appends = Tracker(rows, jobs, TZ, today=TODAY).changes()
-    my_action = [(c.row, c.value) for c in cells if c.column == "My action"]
-    assert my_action == [(5, "To do")]
+    rows.by_id("r-000002").cells["My action"] = ""  # was In progress, not cleared by the run
+    rows.by_id("r-000007").cells["My action"] = "Ignore"
+    t = Tracker(rows, jobs, TZ, today=TODAY)
+    cells, appends = t.changes()
+    assert [c for c in cells if c.column == "My action"] == []
+    t.cleared.add("r-000002")
+    assert [(c.row, c.value) for c in t.changes()[0] if c.column == "My action"] == [(3, "")]
 
 
 @pytest.mark.parametrize("kind", ["direct", "not_relevant"])

@@ -1,6 +1,6 @@
 """Job reminders (PRD FR-58, Q9; ARCHITECTURE §14.3). Built by code from the rows that need me.
 
-Per row with an open ask and My action To do or In progress: two reminders today, at
+Retired planner (FR-58, not called since M19); rows with an open ask and My action In progress: two reminders today, at
 `jobs.reminders.first` and `.second`. A deadline today with a time moves the second to
 `deadline_before` ahead of it; the first stays if it's still earlier, else it's 1 minute after the run.
 A deadline is the reminders' due date. Quiet hours apply (towards the deadline). Keys are
@@ -12,13 +12,13 @@ existing ones alone (`job_held`).
 from datetime import date, datetime, time, timedelta
 
 from assistant.integrations.sheets import COMMENT, COMPANY, SENDER, Tab
-from assistant.jobs.rules import Row, Rows, reminding_rows
+from assistant.jobs.rules import Row, Rows, open_rows, reminding_rows
 from assistant.jobs.store import JobsState
 from assistant.planner import PlannedReminder, Rule, apply_quiet_hours, local_at, shift, whole_minute
 from assistant.schemas import Preferences
 from assistant.state import ItemType, ReminderKind, ReminderRecord, SourceType, clean_title
 
-BODY = "From the job tracker sheet. Mark My action Done there to stop these."
+BODY = "From the job tracker sheet. Set My action to Done (or Ignore on Direct emails) there to stop these."
 
 
 def title_for(row: Row) -> str:
@@ -73,11 +73,12 @@ def job_held(record: ReminderRecord) -> bool:
 
 
 def job_action_lines(rows: Rows, jobs: JobsState, prefs: Preferences, now: datetime) -> list[str]:
-    """The plan's "Job actions" group (FR-61): each row that reminds today, with its deadline if it has one."""
+    """The plan's "Job actions" group (FR-61): each row that needs me (FR-57b: Action needed, My action blank or
+    In progress), with its deadline if it has one."""
     tz = prefs.tz
     today = now.astimezone(tz).date()
     lines = []
-    for row in reminding_rows(rows, jobs):
+    for row in open_rows(rows, jobs):
         d = jobs.rows[row.row_id].deadline
         if isinstance(d, datetime):
             when = d.astimezone(tz)

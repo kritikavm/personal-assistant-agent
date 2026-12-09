@@ -236,7 +236,7 @@ def _gmail_line(data_dir: Path, prefs, access) -> str:
 
 def _sheet_line(data_dir: Path, prefs, access) -> str:
     """M18 step 6: the job sheet's state, from Drive `trashed` and the header rows only (never row contents)."""
-    from assistant.integrations.sheets import EMAIL_SUBJECT, HEADERS, SheetsError, SheetStatus, Tab
+    from assistant.integrations.sheets import HEADERS, OPTIONAL_HEADERS, SheetsError, SheetStatus, Tab
     from assistant.jobs.store import JobsStateError, load_jobs
 
     bad = "FAIL" if prefs.jobs.enabled else "WARN"  # a problem only matters once jobs are on
@@ -264,8 +264,9 @@ def _sheet_line(data_dir: Path, prefs, access) -> str:
     missing = [f"{tab.value}: {h}" for tab in Tab for h in HEADERS[tab] if h not in header.get(tab, [])]
     if missing:
         return f"{bad}  Job sheet: column(s) renamed or deleted: {', '.join(missing)}; rename them back"
-    if EMAIL_SUBJECT not in header.get(Tab.applications, []):
-        return "WARN  Job sheet: found, not in the trash; the Applications tab has no Email subject column: run `assistant jobs setup --upgrade`"
+    lacking = [h for tab in Tab for h in OPTIONAL_HEADERS[tab] if h not in header.get(tab, [])]
+    if lacking:
+        return f"WARN  Job sheet: found, not in the trash; missing the {' and '.join(lacking)} column(s): run `assistant jobs setup --upgrade`"
     return "OK    Job sheet: found, not in the trash, both tabs and all columns present"
 
 
@@ -1354,7 +1355,7 @@ SHEET_URL = "https://docs.google.com/spreadsheets/d/{}/edit"
 @jobs_app.command("setup")
 def jobs_setup(
     new: bool = typer.Option(False, "--new", help="Create a new sheet even though one is set up (asks first; the old one is left as it is)."),
-    upgrade: bool = typer.Option(False, "--upgrade", help="Add the Email subject column to the Applications tab of your sheet (asks first)."),
+    upgrade: bool = typer.Option(False, "--upgrade", help="Add the columns your sheet lacks (Email subject, Email status) and the new dropdowns (asks first)."),
 ) -> None:
     """Create the job tracker sheet in your Drive (FR-51), or add new columns to it (--upgrade, M19). Never deletes,
     trashes or changes another file."""
@@ -1414,19 +1415,26 @@ def jobs_setup(
 
 
 def _jobs_upgrade(data_dir: Path, prefs: Preferences, jobs) -> None:
-    """M19 step 2 (PRD FR-70, §14.9 P8): add the Email subject column to the stored sheet, asked first."""
-    from assistant.integrations.sheets import SheetsError, SheetStatus
+    """Add the optional columns the stored sheet lacks, asked first: Email subject (M19 step 2, PRD FR-70) and
+    Email status with the new My action dropdowns (FR-57b, 2026-12-09)."""
+    from assistant.integrations.sheets import EMAIL_STATUS, SheetsError, SheetStatus
 
     if jobs.spreadsheet_id is None:
         raise _fail(["No job sheet is set up yet; run `assistant jobs setup` (a new sheet already has every column). Nothing was changed."])
     client = sheets_client(data_dir)
     try:
         status = client.status(jobs.spreadsheet_id)
+        if status is not SheetStatus.ok:
+            raise _fail([f"The sheet can't be used ({status.value}). Nothing was changed."])
+        missing = client.missing_columns(jobs.spreadsheet_id)
     except SheetsError as e:
         raise _fail([f"The sheet couldn't be checked ({e}). Nothing was changed."]) from None
-    if status is not SheetStatus.ok:
-        raise _fail([f"The sheet can't be used ({status.value}). Nothing was changed."])
-    if not typer.confirm("Add the Email subject column to the Applications tab of your job sheet?", default=False):
+    if not missing:
+        typer.echo("The sheet already has every column (Email subject, Email status). Nothing was changed.")
+        return
+    what = {"Email subject": "the Email subject column (Applications)",
+            EMAIL_STATUS: "the Email status column (Direct emails: Action needed / Replied / Ignored, green while Action needed) and the new My action dropdowns (In progress / Done, plus Ignore on Direct emails)"}  # fmt: skip
+    if not typer.confirm(f"Add {' and '.join(what[m] for m in missing)} to your job sheet?", default=False):
         typer.echo("Nothing was changed.")
         return
     with RunLog(data_dir, "jobs.setup", prefs.tz) as log:
@@ -1437,16 +1445,19 @@ def _jobs_upgrade(data_dir: Path, prefs: Preferences, jobs) -> None:
             log.error(e)
             raise _fail([str(e), "Nothing was changed."]) from None
         except SheetsError as e:
-            log.event("jobs_setup", status="upgrade_failed", error_code=str(e))
-            if str(e) == "formatting_failed":
-                raise _fail(["The Email subject header was added, but it couldn't be made bold or green; the column works anyway."]) from None
-            raise _fail([f"The column couldn't be added ({e}). Nothing was changed."]) from None
-        log.event("jobs_setup", status="upgraded" if added else "already_upgraded")
-    if added:
-        typer.echo("Added the Email subject column to the Applications tab (bold header, green for Action needed rows).")
-        typer.echo("Existing rows stay blank; each job's next email fills it.")
-    else:
-        typer.echo("The Applications tab already has an Email subject column. Nothing was changed.")
+            code = str(e)
+            log.event("jobs_setup", status="upgrade_failed", error_code=code.split(":")[0])
+            if code.startswith("formatting_failed:"):
+                raise _fail([f"The {code.split(':', 1)[1]} header was added, but its formatting (bold, dropdowns, green) couldn't be set; "
+                             "the column works anyway. Run `assistant jobs setup --upgrade` again for any column still missing."]) from None  # fmt: skip
+            raise _fail([f"The column couldn't be added ({code}). Nothing more was changed."]) from None
+        log.event("jobs_setup", status="upgraded" if added else "already_upgraded", count=len(added))
+    for name in added:
+        typer.echo(f"Added {what[name]}.")
+    if EMAIL_STATUS in added:
+        typer.echo("On the next run, Direct email rows get a status: My action Done → Replied, Ignore → Ignored, anything else → Action needed.")
+    if not added:
+        typer.echo("The sheet already has every column. Nothing was changed.")
 
 
 # --- jobs backfill (PRD FR-60, ARCHITECTURE §14.5, M18 step 4) --------------------------------------------

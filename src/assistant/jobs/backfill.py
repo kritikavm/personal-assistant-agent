@@ -3,7 +3,7 @@
 Build choices (approved 2026-11-29):
 - A. Runs while `jobs.enabled: false`, so the sheet can be filled and checked before the daily step is on.
 - B. Writes the sheet and `jobs.json` only, never Reminders: the next daily run plans the job reminders
-  from the sheet (To do only on requests from the last `backfill.reminder_days` days, FR-60).
+  from the sheet (My action always blank since FR-57b, 2026-12-09).
 - C. "N months" is calendar months back from today, from local midnight.
 - Chunks of `MAX_SESSIONS` sessions: each chunk is written to the sheet and `jobs.json` before the next,
   so a crash, Ctrl-C or usage limit keeps what's done; running again skips it (`processed`).

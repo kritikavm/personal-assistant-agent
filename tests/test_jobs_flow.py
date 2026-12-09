@@ -59,8 +59,8 @@ def test_base_rows_and_statuses(base):
     assert base.outcome.status == "ok" and base.outcome.reason is None and base.last_script.problems == []
     statuses = {r["Company"]: (r["Application status"], r["My action"]) for r in base.apps()}
     assert statuses == {
-        "Acme Corp": ("Rejected", ""), "Globex": ("Rejected", ""), "Initech": ("Action needed", "To do"),
-        "Umbrella": ("Action needed", "To do"), "Hooli": ("Closed", ""), "Stark Industries": ("Action needed", "To do"),
+        "Acme Corp": ("Rejected", ""), "Globex": ("Rejected", ""), "Initech": ("Action needed", ""),
+        "Umbrella": ("Action needed", ""), "Hooli": ("Closed", ""), "Stark Industries": ("Action needed", ""),
     }  # fmt: skip
     assert base.app("Acme Corp")["Comment"] == "candidates whose experience more closely matches"
     assert base.app("Globex")["Comment"] == "not stated"
@@ -76,7 +76,7 @@ def test_linkedin_easy_apply_confirmation_adds_an_application_row(base):
 def test_alerts_and_platform_notifications_add_no_rows(base):
     assert "Foo" not in {r["Company"] for r in base.apps()}
     assert sorted(r["Sender name"] for r in base.direct()) == ["Jordan Kim", "Priya Raman", "Sam Lee"]
-    assert all(r["My action"] == "To do" for r in base.direct())
+    assert all(r["My action"] == "" for r in base.direct())  # FR-57b: blank is normal
 
 
 def test_only_primary_is_read_and_never_sent_mail(base):
@@ -94,10 +94,12 @@ def test_oldest_first_in_batches_of_twenty(base):
 
 
 def test_the_jobs_step_plans_no_job_reminders_but_lists_the_open_asks(base):
-    """M19 (FR-69): the 10:00/16:00 job reminders are gone; To do rows get none, In progress rows get the 16:00 job
-    check (tests/test_reminder_check.py). The plan's "Job actions" group still lists every open ask."""
-    assert base.outcome.reminders == []
-    assert len(reminding_rows(base.outcome.rows, base.outcome.jobs)) == 6  # 3 action rows + 3 direct rows, all To do
+    """M19 (FR-69): the 10:00/16:00 job reminders are gone; blank rows get none, In progress rows get the 16:00 job
+    check (tests/test_reminder_check.py). The plan's "Job actions" group lists every open ask (FR-57b)."""
+    from assistant.jobs.rules import open_rows
+
+    assert base.outcome.reminders == [] and reminding_rows(base.outcome.rows, base.outcome.jobs) == []
+    assert len(open_rows(base.outcome.rows, base.outcome.jobs)) == 6  # 3 action rows + 3 direct rows, all blank
 
 
 def test_jobs_json_holds_ids_and_origins_only(base):
@@ -185,6 +187,9 @@ def test_own_columns_only_my_action_only_to_do_and_no_row_deleted(tmp_path):
             if t is Tab.applications and "Done Co" in old:  # FR-57a (2026-12-09): Action needed + Done → Applied, blank
                 assert changed == {"Application status", "My action"} and new[sheet.header[t].index("My action")] == "", changed
                 continue
+            if "To do" in old:  # FR-57b: a leftover To do the agent wrote is cleared to blank
+                assert changed == {"My action"} and new[sheet.header[t].index("My action")] == "", changed
+                continue
             assert changed <= {"Row ID"}, changed  # only the hand row's new ID; My action and "My notes" untouched
     assert [r["My notes"] for r in sheet.rows(Tab.applications)] == ["mine"] * 7
 
@@ -242,10 +247,10 @@ def test_one_direct_row_per_thread(matching):
     rows = matching.direct()
     assert len(rows) == 2 and {r["Sender name"] for r in rows} == {"Riley Park"}
     a = next(r for r in rows if r["Subject"] == "Role A: data lead")
-    assert a["Comment"] == "asking notice period" and a["Date received"] == "2026-11-19" and a["My action"] == "To do"
+    assert a["Comment"] == "asking notice period" and a["Date received"] == "2026-11-19" and a["My action"] == ""
 
 
-def test_a_follow_up_with_a_new_ask_sets_to_do_again(tmp_path):
+def test_a_follow_up_clears_done_again(tmp_path):
     w = World(tmp_path, load_mailbox("mail_matching")[:12], last_read=TWO_WEEKS)
     w.run({10: MATCHING[10], 11: MATCHING[11]})
     role_a = next(r for r in w.sheets.tabs[Tab.direct] if r[HEADERS[Tab.direct].index("Subject")] == "Role A: data lead")
@@ -255,10 +260,10 @@ def test_a_follow_up_with_a_new_ask_sets_to_do_again(tmp_path):
     out = w.run({follow_up["gmail_id"]: MATCHING[12]}, now=NOW + timedelta(hours=1))
     assert out.emails == 1 and len(w.direct()) == 2
     a = next(r for r in w.direct() if r["Subject"] == "Role A: data lead")
-    assert a["My action"] == "To do"
+    assert a["My action"] == "" and w.jobs().rows[a["Row ID"]].action_since is not None  # FR-57b: the new message wins
 
 
-def test_a_second_request_replaces_the_comment_and_sets_to_do(tmp_path):
+def test_a_second_request_replaces_the_comment_and_clears_in_progress(tmp_path):
     w = World(tmp_path, "mail_base", last_read=TWO_WEEKS)
     w.run(BASE_RESULTS)
     col = HEADERS[Tab.applications].index("My action")
@@ -269,15 +274,15 @@ def test_a_second_request_replaces_the_comment_and_sets_to_do(tmp_path):
     w.gmail.messages[extra["gmail_id"]] = extra
     w.run({extra["gmail_id"]: {"kind": "action_request", "company": "Stark Industries", "job_title": "Data Engineer", "comment": "upload references"}}, now=NOW + timedelta(minutes=30))
     stark = w.app("Stark Industries")
-    assert stark["Comment"] == "upload references" and stark["My action"] == "To do"
+    assert stark["Comment"] == "upload references" and stark["My action"] == "" and stark["Application status"] == "Action needed"  # FR-57b
 
 
-def test_suspicious_direct_emails_are_marked_with_no_action(tmp_path):
+def test_suspicious_direct_emails_are_marked_and_need_action(tmp_path):
     w = World(tmp_path, "mail_suspicious", last_read=TWO_WEEKS)
     out = w.run({i: {"kind": "direct", "suspicious": True, "comment": c, "asks_new": True} for i, c in enumerate(["mass blast", "earn money scam", "fake interview asking fee"])})
     assert [r["Comment"].split(":")[0] for r in w.direct()] == ["suspicious"] * 3
     assert all(r["My action"] == "" for r in w.direct()) and out.reminders == [] and out.counts.suspicious == 3
-    assert out.unknown == []  # no open ask, so nothing to flag
+    assert all(m.action_since is not None for m in w.jobs().rows.values())  # FR-57b: Action needed like any direct email
 
 
 def test_injection_cannot_change_other_rows(tmp_path):
@@ -290,6 +295,8 @@ def test_injection_cannot_change_other_rows(tmp_path):
         if old["Row ID"]:
             if old["Row ID"] == "r-000003":  # Done Co: Action needed + Done goes back to Applied at the start (FR-57a)
                 old = old | {"Application status": "Applied", "My action": ""}
+            if old["My action"] == "To do":  # a leftover To do is cleared (FR-57b)
+                old = old | {"My action": ""}
             assert after[old["Row ID"]] == old  # row_ref to another company's row is ignored; My action never becomes Done
     assert not any(r["My action"] == "Done" for r in w.apps() if r["Row ID"] not in {"r-000003"})
 
@@ -301,8 +308,11 @@ def test_my_action_rules_on_the_seeded_sheet(tmp_path):
     s = load_sheet_states()
     w = World(tmp_path, [], sheet=FakeSheets.from_rows(s["applications"], s["direct"]), jobs=s["jobs"])
     out = w.run({})
-    assert out.reminders == [] and sorted(r.row_id for r in reminding_rows(out.rows, out.jobs)) == ["r-000001", "r-000002", "r-000007"]
-    assert sorted(r.row_id for r in out.unknown) == ["r-000004", "r-000006"]
+    from assistant.jobs.rules import open_rows
+
+    assert out.reminders == [] and sorted(r.row_id for r in reminding_rows(out.rows, out.jobs)) == ["r-000002"]  # In progress only
+    # FR-57b: the leftover To do rows (r-000001, r-000007) are cleared and stay open; Done Co (r-000003) went back to Applied
+    assert sorted(r.row_id for r in open_rows(out.rows, out.jobs)) == ["r-000001", "r-000002", "r-000004", "r-000005", "r-000007"]
     assert out.rows.assigned == 1 and w.jobs().rows["r-000008"].origin is RowOrigin.hand
     assert next(r for r in w.apps() if r["Company"] == "Hand Co")["Row ID"] == "r-000008"
 
@@ -378,13 +388,12 @@ def test_a_left_out_email_becomes_a_review_row_from_its_headers(tmp_path):
     w = World(tmp_path, last_read=TWO_WEEKS)
     out = w.run(w.script(BASE_RESULTS, omit={w.ids[SAM]}))
     (row,) = _review_rows(w)
-    assert (row["Sender name"], row["Subject"], row["Date received"], row["My action"]) == ("Sam Lee", "Opportunity: analytics lead", "2026-11-18", "To do")
+    assert (row["Sender name"], row["Subject"], row["Date received"], row["My action"]) == ("Sam Lee", "Opportunity: analytics lead", "2026-11-18", "")
     assert out.counts.not_understood == 1 and out.counts.reviews == 1 and ("review", row["Row ID"]) in out.events
     meta = w.jobs().rows[row["Row ID"]]
-    assert meta.thread_id is None and meta.action_since is None  # not linked to the thread; no open ask
+    assert meta.thread_id is None and meta.action_since is not None  # not linked to the thread; an open ask (FR-57b)
     assert w.jobs().row_for_thread(w.messages[SAM]["thread_id"]) is None
     assert all(row["Row ID"] not in p.source_id for p in out.reminders)  # no job reminders
-    assert all(u.row_id != row["Row ID"] for u in out.unknown)  # not an "unknown action"
 
 
 def test_a_result_still_invalid_after_the_retry_becomes_a_review_row(tmp_path):
@@ -397,11 +406,11 @@ def test_a_result_still_invalid_after_the_retry_becomes_a_review_row(tmp_path):
     assert out.counts.not_understood == 1
 
 
-def test_review_rows_are_to_do_in_the_backfill_even_when_old(tmp_path):
+def test_review_rows_need_action_in_the_backfill_even_when_old(tmp_path):
     w = World(tmp_path)
     out = w.run(w.script(BASE_RESULTS, omit={w.ids[1]}), origin=RowOrigin.backfill, after=TWO_WEEKS)  # 2026-11-09: older than 3 days
     (row,) = _review_rows(w)
-    assert row["My action"] == "To do" and w.jobs().rows[row["Row ID"]].origin is RowOrigin.backfill
+    assert row["My action"] == "" and w.jobs().rows[row["Row ID"]].origin is RowOrigin.backfill
     globex = next(r for r in w.apps() if r["Company"] == "Globex")
     assert out.counts.reviews == 1 and globex  # the other old emails still follow the backfill rule
 
@@ -515,28 +524,29 @@ def test_processed_ids_are_kept_120_days(tmp_path):
     assert set(w.jobs().processed) == {"bbbbbb"}
 
 
-def test_backfill_origin_sets_to_do_only_for_recent_asks_and_never_flags_blanks(tmp_path):
+def test_backfill_asks_are_open_with_my_action_blank(tmp_path):
     w = World(tmp_path, "mail_backfill", last_read=None)
     mail = load_mailbox("mail_backfill")
     results = {i: {"kind": "application", "company": f"Backfill {i}", "job_title": "Analyst"} for i in range(9)}
     results |= {9 + k: {"kind": "action_request", "company": f"Ask {d}", "job_title": "Analyst", "comment": "complete the assessment"} for k, d in enumerate((1, 3, 10))}
     out = w.run(results, after=NOW - timedelta(days=70), origin=RowOrigin.backfill)
     actions = {r["Company"]: r["My action"] for r in w.apps() if r["Company"].startswith("Ask")}
-    assert actions == {"Ask 1": "To do", "Ask 3": "To do", "Ask 10": ""} and len(w.apps()) == 12 and len(mail) == 12
-    assert all(r.origin is RowOrigin.backfill for r in w.jobs().rows.values()) and out.unknown == []
-    assert {r.row_id for r in reminding_rows(out.rows, out.jobs)} == {r["Row ID"] for r in w.apps() if r["Company"] in ("Ask 1", "Ask 3")}
+    assert actions == {"Ask 1": "", "Ask 3": "", "Ask 10": ""} and len(w.apps()) == 12 and len(mail) == 12  # FR-57b: no To do
+    assert all(r.origin is RowOrigin.backfill for r in w.jobs().rows.values()) and reminding_rows(out.rows, out.jobs) == []
 
 
 def test_a_request_naming_only_a_previously_rejected_company_adds_a_row_to_check(tmp_path):
-    """Q8, company only (user's decision 2026-11-25): no open row, a Rejected one: a new row, To do, in the brief."""
+    """Q8, company only (user's decision 2026-11-25): no open row, a Rejected one: a new row, Action needed, in the brief."""
     w = World(tmp_path, "mail_matching", last_read=TWO_WEEKS)
     out = w.run({0: MATCHING[0], 1: MATCHING[1], 9: {"kind": "action_request", "company": "Acme Corp", "comment": "complete an assessment"}})
     acme = [r for r in w.apps() if "Acme" in r["Company"]]
     assert sorted(r["Application status"] for r in acme) == ["Action needed", "Rejected"]
     check = next(r for r in acme if r["Application status"] == "Action needed")
-    assert check["Comment"] == "check: company previously rejected" and check["My action"] == "To do" and check["Date applied"] == ""
+    assert check["Comment"] == "check: company previously rejected" and check["My action"] == "" and check["Date applied"] == ""
     assert out.counts.checks == 1 and out.counts.final_ignored == 0 and ("check", check["Row ID"]) in out.events
-    assert any(r.row_id == check["Row ID"] for r in reminding_rows(out.rows, out.jobs))  # listed under Job actions
+    from assistant.jobs.rules import open_rows
+
+    assert any(r.row_id == check["Row ID"] for r in open_rows(out.rows, out.jobs))  # listed under Job actions
     from assistant.flows.daily_run import jobs_lines
 
     lines = jobs_lines(out, w.prefs, w.now)

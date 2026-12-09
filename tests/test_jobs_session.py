@@ -148,7 +148,7 @@ def test_valid_results_are_applied_end_to_end(tmp_path):
     out, record = jobs_run(w, claude)
     assert out.status == "ok" and claude.sessions == 2 and out.sessions == 2
     assert {r["Company"] for r in w.apps()} == {"Acme Corp", "Initech", "Umbrella"}
-    assert w.app("Umbrella")["My action"] == "To do" and len(w.direct()) == 1
+    assert w.app("Umbrella")["My action"] == "" and w.app("Umbrella")["Application status"] == "Action needed" and len(w.direct()) == 1
     assert all(r["attempts"] == 1 and r["denied"] == [] for r in record)
     assert len(claude.options[0].allowed_tools) == 3 and claude.options[0].max_turns == MAX_TURNS == 6
 
@@ -284,7 +284,7 @@ def test_daily_run_with_jobs_fills_the_brief_plan_and_reminders(tmp_path):
     assert "## Jobs" in r.markdown
     jobs = r.markdown.split("## Jobs", 1)[1].split("##", 1)[0]
     assert "New application: Acme Corp - Data Analyst" in jobs and "Direct email: Priya Raman - asking for resume" in jobs
-    assert "To do: Job: Umbrella - complete online assessment" in jobs
+    assert "Action needed: Job: Umbrella - complete online assessment" in jobs and "Unknown action" not in jobs
     plan = next(p for p in r.plan.reminders if p.source_type is SourceType.plan)
     assert "Job actions\n- Job: Umbrella - complete online assessment" in plan.notes
     assert "Umbrella" not in plan.title and "Priya" not in plan.title  # never in the title

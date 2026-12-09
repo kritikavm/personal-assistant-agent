@@ -79,7 +79,10 @@ def test_sheets_client_has_no_delete_or_share():
     from assistant.integrations.sheets import GoogleSheetsClient
 
     public = {n for n in dir(GoogleSheetsClient) if not n.startswith("_") and callable(getattr(GoogleSheetsClient, n))}
-    assert public == {"status", "read", "write", "headers", "create", "upgrade"}
+    assert public == {"status", "read", "write", "headers", "create", "upgrade", "missing_columns"}
+    src = (SRC / "integrations" / "sheets.py").read_text()
+    body = src[src.index("    def missing_columns("):src.index("    def upgrade(")]
+    assert "self.headers(spreadsheet_id)" in body and "_api(" not in body and "_run(" not in body  # read-only, via headers()
 
 
 def test_no_drive_call_other_than_trashed():
@@ -113,8 +116,11 @@ def test_only_the_listed_sheets_calls_exist():
     upgrade = sheets[sheets.index("    def upgrade("):]
     assert len(re.findall(r"\.spreadsheets\(\)\.batchUpdate\(", sheets)) == 2
     assert create.count(".spreadsheets().batchUpdate(spreadsheetId=sid,") == 1 and upgrade.count(".spreadsheets().batchUpdate(spreadsheetId=spreadsheet_id,") == 1
-    kinds = set(re.findall(r'\{"(\w+)": \{', upgrade))
-    assert {"repeatCell", "addConditionalFormatRule"} <= kinds and not kinds & {"deleteDimension", "insertDimension", "deleteSheet", "addSheet", "updateSheetProperties", "deleteConditionalFormatRule", "updateConditionalFormatRule"}
+    helpers = sheets[sheets.index("def _dropdown("):sheets.index("def column_letter(")]  # _dropdown and _green (FR-57b)
+    kinds = set(re.findall(r'\{"(\w+)": \{', upgrade + helpers))
+    assert "_green(" in upgrade and "_dropdown(" in upgrade
+    assert {"repeatCell", "addConditionalFormatRule", "setDataValidation"} <= kinds
+    assert not kinds & {"deleteDimension", "insertDimension", "deleteSheet", "addSheet", "updateSheetProperties", "deleteConditionalFormatRule", "updateConditionalFormatRule"}
     # spreadsheets.get only with the tab-ID/title fields mask (never grid data)
     assert sheets.count(".spreadsheets().get(") == 1
     assert 'spreadsheetId=spreadsheet_id, fields="sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))"))' in sheets

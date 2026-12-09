@@ -30,7 +30,7 @@ from assistant.integrations.sheets import (
 )
 from assistant.jobs.clean import clean_text
 from assistant.jobs.query import build_query, header_check, window_start
-from assistant.jobs.rules import Checked, Counts, Email, Row, Rows, SheetLayoutError, Tracker, parse_sheet, sender_rules, unknown_actions
+from assistant.jobs.rules import Checked, Counts, Email, Row, Rows, SheetLayoutError, Tracker, parse_sheet, sender_rules
 from assistant.jobs.store import JobsState, JobsStateError, RowOrigin, load_jobs, save_jobs
 from assistant.logging_setup import RunLog
 from assistant.planner import PlannedReminder
@@ -93,7 +93,6 @@ class JobsOutcome:
     rows: Rows | None = None
     jobs: JobsState | None = None
     reminders: list[PlannedReminder] = field(default_factory=list)
-    unknown: list[Row] = field(default_factory=list)
     missing_columns: list[str] = field(default_factory=list)
     fetched: int = 0  # search hits not processed before
     excluded: int = 0  # dropped by the header check (never fetched in full)
@@ -172,7 +171,7 @@ async def run_jobs(
             "jobs", status=out.reason.value if out.reason else out.status, fetched=out.fetched, excluded=out.excluded, emails=out.emails,
             unsaved=out.fetched_text - out.emails, retries=out.retries, **({"error_code": out.failure} if out.failure else {}),
             sessions=out.sessions, rows_new=c.applications + c.direct + c.checks + c.reviews, rows_updated=c.rejections + c.closures + c.actions + c.direct_updates,
-            not_understood=c.not_understood, reverted=c.reverted, final_ignored=c.final_ignored, suspicious=c.suspicious, unknown_actions=len(out.unknown),
+            not_understood=c.not_understood, reverted=c.reverted, migrated=c.migrated, final_ignored=c.final_ignored, suspicious=c.suspicious,
             job_reminders=len(out.reminders), assigned=0 if out.rows is None else out.rows.assigned, more=out.more, window_moved=out.window_moved,
         )
     return out
@@ -229,7 +228,7 @@ async def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin, 
     # 5–6. Sessions in batches (by count and size), then the rules
     tracker = Tracker(rows, jobs, tz, origin=origin, today=today, reminder_days=jp.backfill.reminder_days if backfill else None)
     if not backfill:
-        tracker.revert_done()  # FR-57a: before the emails, so a new action request in this run wins
+        tracker.start()  # FR-57a/b: before the emails, so a new message in this run wins
     handled = {h.message_id for h in excluded}
 
     def finish(items: list[tuple[MessageHeaders, str]], results: dict[str, Checked] | None) -> None:
@@ -307,5 +306,4 @@ async def _run(data_dir, prefs, now, *, gmail, sheets, classify, after, origin, 
 
     # 7. Reminders to plan and rows to flag
     out.reminders = []  # M19 (FR-69): job reminders come from the 16:00 job check, not the jobs step
-    out.unknown = unknown_actions(rows, jobs)
     return out
