@@ -398,3 +398,25 @@ def test_session_logs_carry_size_turns_and_stop_codes_only(tmp_path):
     assert failed and failed[0]["status"] == "no_proposal" and failed[0]["stop_reason"] == "refusal" and failed[0]["terminal_reason"] == "completed"
     assert failed[0]["turns"] == 2 and failed[0]["chars"] > 0 and failed[0]["batch_emails"] == 20
     assert "can't help" not in text and "Priya" not in text  # no session text, no email text
+
+
+@pytest.mark.parametrize("dry_run, connected, scopes, status", [
+    (False, True, False, "jobs_scopes_missing"),  # 7-9 Dec: scopes unverified, then expired
+    (False, False, True, "jobs_not_connected"),
+    (True, True, True, "dry_run"),
+])  # fmt: skip
+def test_a_skipped_jobs_step_logs_its_reason(tmp_path, dry_run, connected, scopes, status):
+    """2026-12-09: a jobs step skipped before any Gmail read logs one `jobs` line with the reason, counts only."""
+    import json
+
+    from assistant.logging_setup import RunLog
+
+    day = Day(tmp_path, connected=connected, scopes=scopes)
+    clients = D.JobsClients(day.gmail, day.sheets, None) if connected else None
+    with RunLog(day.data, "run.scheduled", day.prefs.tz) as log:
+        out = asyncio.run(D.jobs_step(day.data, day.prefs, day.sc.now, dry_run=dry_run, clients=clients, log=log, jobs_scopes=scopes))
+    events = [json.loads(line) for p in (day.data / "logs").glob("*.jsonl") for line in p.read_text().splitlines()]
+    (ev,) = [e for e in events if e["event"] == "jobs"]
+    assert ev["status"] == out.reason.value and day.gmail.calls == [] and day.sheets.calls == []
+    assert set(ev) <= {"ts", "flow", "event", "status", "run_id"}
+    assert ev["status"].removeprefix("jobs_") == status.removeprefix("jobs_")

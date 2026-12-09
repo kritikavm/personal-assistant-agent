@@ -777,3 +777,10 @@ Implements PRD §14 (FR-63–FR-71), with PRD §14.9 P1–P10 as decided 2026-11
   2. `refresh_checks` asks launchd whether the job is loaded when the times match, and loads it again if not (logged as `schedule_installed`).
   3. Defence in depth: `schedule.py` refuses any `bootout`, rewrite or removal of a job from inside that same job (`XPC_SERVICE_NAME`, which launchd sets to the job's label), with a `ScheduleError`.
   4. `doctor`'s checks line warns "installed but not loaded in launchd". The log's `key` field accepts `deadline:<task id>`, so the deadline reminder lines show their key.
+
+### 15.10 Done goes back to Applied; the 16:00 entry survives a failed scope check (2026-12-09)
+
+- **FR-57a in `jobs/rules.py`:** `Tracker.revert_done()` runs first in each daily jobs step (`origin=run`, not the backfill), before any email is applied. On the Applications tab, every row with status Action needed and My action Done (case-insensitive) gets status Applied and My action blank, and its open ask is cleared in `jobs.json` (`action_since`, `deadline`). Comment and Email subject are untouched. `changes()` still writes My action only as To do, except a blank for a reverted row, so the agent never writes Done or In progress. A later email in the same run can set the row back to Action needed / To do. Count `reverted` in the `jobs` log line. The green rule keys on status, so no formatting call is needed.
+- **Schedule:** the daily run's refresh passes `jobs_on=None` (keep the installed 16:00 entry) when jobs are on but the scopes weren't confirmed (expired, unverified, not connected); `True` with both scopes, `False` only with jobs off. `schedule install` does the same. Seen 2026-12-07: one "unverified" run removed the 16:00 entry until 2026-12-09.
+- **Logs:** a jobs step skipped before the Gmail read (dry run, no clients, scopes missing) logs `jobs` with that reason as its status; a due 16:00 job check skipped for missing scopes logs `job_check` with status `scopes_missing`.
+

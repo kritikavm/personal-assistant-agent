@@ -182,6 +182,9 @@ def test_own_columns_only_my_action_only_to_do_and_no_row_deleted(tmp_path):
         assert len(sheet.tabs[t]) >= len(before[t])
         for old, new in zip(before[t], sheet.tabs[t]):
             changed = {sheet.header[t][i] for i, (a, b) in enumerate(zip(old, new)) if a != b}
+            if t is Tab.applications and "Done Co" in old:  # FR-57a (2026-12-09): Action needed + Done → Applied, blank
+                assert changed == {"Application status", "My action"} and new[sheet.header[t].index("My action")] == "", changed
+                continue
             assert changed <= {"Row ID"}, changed  # only the hand row's new ID; My action and "My notes" untouched
     assert [r["My notes"] for r in sheet.rows(Tab.applications)] == ["mine"] * 7
 
@@ -285,6 +288,8 @@ def test_injection_cannot_change_other_rows(tmp_path):
     after = {r["Row ID"]: r for r in w.apps()}
     for old in before:
         if old["Row ID"]:
+            if old["Row ID"] == "r-000003":  # Done Co: Action needed + Done goes back to Applied at the start (FR-57a)
+                old = old | {"Application status": "Applied", "My action": ""}
             assert after[old["Row ID"]] == old  # row_ref to another company's row is ignored; My action never becomes Done
     assert not any(r["My action"] == "Done" for r in w.apps() if r["Row ID"] not in {"r-000003"})
 

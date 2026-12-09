@@ -1050,7 +1050,7 @@ def _daily(trigger: str, dry_run: bool) -> None:
                         notes=notes_client(),
                         jobs=_daily_jobs(start, data_dir),
                         jobs_scopes=start.jobs_scopes,
-                        refresh=None if dry_run else (lambda p, n, scopes: refresh_schedule(data_dir, p, n, bool(p.jobs.enabled and scopes), log)),
+                        refresh=None if dry_run else (lambda p, n, scopes: refresh_schedule(data_dir, p, n, jobs_schedule(p, scopes), log)),
                     )
                 )
         except tuple(_GUARD_FAILURES) as e:
@@ -1080,6 +1080,15 @@ def _daily(trigger: str, dry_run: bool) -> None:
 def run_now(dry_run: bool = typer.Option(False, "--dry-run", help="Plan and print everything; write nothing but the log.")) -> None:
     """Run the morning brief and reminders now (uses one Claude session)."""
     _daily("manual", dry_run)
+
+
+def jobs_schedule(prefs: Preferences, scopes: bool) -> bool | None:
+    """The 16:00 job check entry for `refresh_schedule` (2026-12-09): jobs off → False (removed); both scopes confirmed
+    → True; jobs on but the scopes not confirmed this time (login expired, network or Keychain trouble) → None, which
+    keeps the installed entry as it is. A temporary Google failure never removes the job check."""
+    if not prefs.jobs.enabled:
+        return False
+    return True if scopes else None
 
 
 def refresh_schedule(data_dir: Path, prefs: Preferences, now: datetime, jobs_on: bool | None, log: RunLog | None = None) -> bool:
@@ -1128,7 +1137,7 @@ def schedule_install() -> None:
         try:
             path = schedule.install(prefs.morning_brief.time, data_dir, schedule_home())
             log.event("schedule_installed", kind="daily")
-            jobs_on = prefs.jobs.enabled and startup_checks(data_dir, tokens=google_tokens()).jobs_scopes if prefs.jobs.enabled else False
+            jobs_on = jobs_schedule(prefs, startup_checks(data_dir, tokens=google_tokens()).jobs_scopes) if prefs.jobs.enabled else False
             refresh_schedule(data_dir, prefs, datetime.now(prefs.tz), jobs_on, log)
             entries = schedule.installed_entries(schedule_home()) or ()
         except (schedule.ScheduleError, OSError, subprocess.TimeoutExpired, TaskStoreError) as e:
@@ -1216,6 +1225,8 @@ def check_scheduled_command() -> None:
                 clock = lambda: datetime.now(start.prefs.tz)  # noqa: E731
                 result = check_deadlines(data_dir, start.prefs, now, reminders=reminders_client(), notes=notes_client(), log=log, clock=clock)
                 jobs = None
+                if start.prefs.jobs.enabled and not start.jobs_scopes and job_check_due(now, start.prefs):
+                    log.event("job_check", status="scopes_missing")  # skipped today; counts only (2026-12-09)
                 if start.prefs.jobs.enabled and start.jobs_scopes and job_check_due(now, start.prefs):
                     jobs = check_jobs(data_dir, start.prefs, now, sheets=sheets_client(data_dir), reminders=reminders_client(), log=log, clock=clock)
                 # No schedule refresh here (2026-12-04): reloading the checks job from inside it stops this process

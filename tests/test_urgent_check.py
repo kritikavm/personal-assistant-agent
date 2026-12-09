@@ -488,3 +488,67 @@ def test_urgent_check_module_imports_no_agent_or_sdk():
     names += [n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module]
     assert names and not [m for m in names if m.startswith(("assistant.agent", "claude_agent_sdk", "assistant.flows.daily_run"))]
     assert not [m for m in names if "calendar" in m or "google" in m]
+
+
+# --- 2026-12-09: a skipped job check is logged; a failed scope check keeps the 16:00 entry ---------------------------
+
+
+def _jobs_start(w, scopes):
+    from contextlib import contextmanager
+
+    from assistant.guard import CalendarAccess, StartupResult
+
+    prefs = w.prefs.model_copy(update={"jobs": w.prefs.jobs.model_copy(update={"enabled": True})})
+
+    @contextmanager
+    def guard(*a, **k):
+        yield StartupResult(prefs=prefs, calendar=CalendarAccess.connected, sdk_env={}, scopes=frozenset(scopes))
+
+    return guard
+
+
+def test_cli_job_check_skipped_for_missing_scopes_is_logged(due_world, monkeypatch):
+    w = due_world
+    monkeypatch.setattr(cli, "datetime", _NowAt(at(16, 0, 5)))
+    monkeypatch.setattr(cli, "startup_guard", _jobs_start(w, {"https://www.googleapis.com/auth/calendar.events.readonly"}))
+    monkeypatch.setattr(cli, "sheets_client", lambda d: (_ for _ in ()).throw(AssertionError("no sheet read without the scopes")))
+    out = CliRunner().invoke(cli.app, ["check", "scheduled"])
+    assert out.exit_code == 0, out.output
+    (ev,) = [e for e in logged(w) if e["event"] == "job_check"]
+    assert ev["status"] == "scopes_missing" and set(ev) <= {"ts", "flow", "event", "status", "run_id"}
+
+
+def test_jobs_schedule_keeps_the_16_00_entry_unless_jobs_are_off(due_world):
+    w = due_world
+    on = w.prefs.model_copy(update={"jobs": w.prefs.jobs.model_copy(update={"enabled": True})})
+    off = w.prefs.model_copy(update={"jobs": w.prefs.jobs.model_copy(update={"enabled": False})})
+    assert cli.jobs_schedule(on, True) is True
+    assert cli.jobs_schedule(on, False) is None  # expired, unverified, not connected: keep what's installed
+    assert cli.jobs_schedule(off, True) is False and cli.jobs_schedule(off, False) is False
+
+
+def test_a_run_without_confirmed_scopes_keeps_the_installed_16_00_entry(due_world, monkeypatch, no_launchd):
+    from assistant import schedule
+
+    w = due_world
+    monkeypatch.setattr(schedule, "PROGRAM", Path(__file__))
+    lc = lambda args: type("R", (), {"returncode": 0, "stderr": ""})()  # noqa: E731 - loaded, every call ok
+    monkeypatch.setattr(schedule, "run_launchctl", lc)
+    on = w.prefs.model_copy(update={"jobs": w.prefs.jobs.model_copy(update={"enabled": True})})
+    now = at(9, 0, day=DAY + timedelta(days=1))
+    cli.refresh_schedule(w.data, on, now, True, None)
+    assert (16, 0) in schedule.installed_entries(no_launchd)
+    cli.refresh_schedule(w.data, on, now, cli.jobs_schedule(on, False), None)  # 2026-12-07: scopes "unverified"
+    assert (16, 0) in schedule.installed_entries(no_launchd)
+    off = w.prefs.model_copy(update={"jobs": w.prefs.jobs.model_copy(update={"enabled": False})})
+    cli.refresh_schedule(w.data, off, now, cli.jobs_schedule(off, False), None)
+    assert (16, 0) not in (schedule.installed_entries(no_launchd) or ())
+
+
+def test_the_daily_run_refresh_and_schedule_install_use_jobs_schedule():
+    import inspect
+
+    src = inspect.getsource(cli)
+    assert "refresh_schedule(data_dir, p, n, jobs_schedule(p, scopes), log)" in src
+    assert "jobs_on = jobs_schedule(prefs, startup_checks(" in src
+    assert "bool(p.jobs.enabled and scopes)" not in src

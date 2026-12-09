@@ -529,12 +529,12 @@ async def jobs_step(data_dir: Path, prefs: Preferences, now: datetime, *, dry_ru
     `jobs_scopes`: the guard confirmed gmail.readonly and drive.file (step 5); without them nothing is read."""
     if not prefs.jobs.enabled:
         return None
-    if dry_run:
-        return JobsOutcome("skipped", JobsReason.dry_run)
-    if clients is None:
-        return JobsOutcome("partial", JobsReason.not_connected)
-    if not jobs_scopes:
-        return JobsOutcome("partial", JobsReason.scopes_missing)
+    skipped = (JobsOutcome("skipped", JobsReason.dry_run) if dry_run else JobsOutcome("partial", JobsReason.not_connected) if clients is None
+               else JobsOutcome("partial", JobsReason.scopes_missing) if not jobs_scopes else None)  # fmt: skip
+    if skipped is not None:
+        if log:
+            log.event("jobs", status=skipped.reason.value)  # skipped before any Gmail read; counts only (2026-12-09)
+        return skipped
     classify = clients.classify
     if classify is None:
         from assistant.jobs.session import make_classifier

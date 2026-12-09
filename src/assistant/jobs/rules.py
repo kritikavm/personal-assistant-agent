@@ -321,6 +321,7 @@ class Counts:
     not_relevant: int = 0
     not_understood: int = 0
     reviews: int = 0  # review rows added for not-understood emails (Tab 2, To do, no reminders; 2026-11-30)
+    reverted: int = 0  # FR-57a: Action needed + Done → Applied, My action blank (2026-12-09)
 
 
 class Tracker:
@@ -331,6 +332,19 @@ class Tracker:
         self.reminder_days = reminder_days  # backfill (FR-60): To do only for asks this recent
         self.counts = Counts()
         self.events: list[tuple[str, str]] = []  # (what happened, row_id), for the brief (FR-61)
+        self.reverted: set[str] = set()  # FR-57a: rows whose My action this run clears (the only blank it writes)
+
+    def revert_done(self) -> None:
+        """FR-57a (2026-12-09): before any email is applied, an Applications row with Action needed and My action Done
+        goes back to Applied with My action blank (the row turns white). Comment and Email subject stay. A later email
+        in the same run can ask again. In progress, Rejected, Closed and the Direct emails tab are untouched."""
+        for row in self.rows.tab(Tab.applications):
+            if row.get(STATUS).strip() == ACTION_NEEDED and row.get(MY_ACTION).strip().casefold() == DONE.casefold():
+                row.cells[STATUS] = APPLIED
+                row.cells[MY_ACTION] = ""
+                self._clear_ask(row)
+                self.reverted.add(row.row_id)
+                self.counts.reverted += 1
 
     # -- helpers
 
@@ -540,7 +554,8 @@ class Tracker:
     # -- the writes
 
     def changes(self) -> tuple[list[CellWrite], list[RowAppend]]:
-        """Only changed cells of the agent's own columns; My action only when it becomes To do (FR-52)."""
+        """Only changed cells of the agent's own columns; My action only when it becomes To do (FR-52), or blank on a
+        row `revert_done` cleared (FR-57a). Never Done or In progress."""
         cells: list[CellWrite] = []
         appends: list[RowAppend] = []
         for row in self.rows.rows:
@@ -550,7 +565,7 @@ class Tracker:
                 continue
             for h in self.rows.columns(row.tab):
                 new, old = row.cells.get(h, ""), row.original.get(h, "")
-                if new == old or (h == MY_ACTION and new != TO_DO):
+                if new == old or (h == MY_ACTION and not (new == TO_DO or (new == "" and row.row_id in self.reverted))):
                     continue
                 cells.append(CellWrite(row.tab, row.sheet_row, h, new))
         return cells, appends
