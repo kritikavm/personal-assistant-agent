@@ -388,12 +388,13 @@ class Tracker:
             row.cells[EMAIL_SUBJECT] = cell_text(email.headers.subject)
 
     def _ask(self, row: Row, email: Email, deadline: date | datetime | None) -> None:
-        """A new message that needs me (FR-57b): the open ask is recorded, My action cleared (the new message wins over
-        In progress, Done or Ignore), and on Direct emails the Email status set to Action needed. The caller sets the
-        Applications status."""
+        """A new message that needs me (FR-57b): the open ask is recorded, Done or Ignore cleared to blank (the new
+        message wins), In progress kept (I'm still on it; the 16:00 check keeps reminding), and on Direct emails the
+        Email status set to Action needed. The caller sets the Applications status."""
         meta = self.jobs.rows[row.row_id]
         self.jobs.rows[row.row_id] = meta.model_copy(update={"action_since": self._day(email), "deadline": deadline})
-        self._clear(row)
+        if row.get(MY_ACTION).strip().casefold() in (DONE.casefold(), IGNORE.casefold()):
+            self._clear(row)
         if row.tab is Tab.direct and self.has_status:
             row.cells[EMAIL_STATUS] = ACTION_NEEDED
 

@@ -263,7 +263,7 @@ def test_a_follow_up_clears_done_again(tmp_path):
     assert a["My action"] == "" and w.jobs().rows[a["Row ID"]].action_since is not None  # FR-57b: the new message wins
 
 
-def test_a_second_request_replaces_the_comment_and_clears_in_progress(tmp_path):
+def test_a_second_request_replaces_the_comment_and_keeps_in_progress(tmp_path):
     w = World(tmp_path, "mail_base", last_read=TWO_WEEKS)
     w.run(BASE_RESULTS)
     col = HEADERS[Tab.applications].index("My action")
@@ -274,7 +274,7 @@ def test_a_second_request_replaces_the_comment_and_clears_in_progress(tmp_path):
     w.gmail.messages[extra["gmail_id"]] = extra
     w.run({extra["gmail_id"]: {"kind": "action_request", "company": "Stark Industries", "job_title": "Data Engineer", "comment": "upload references"}}, now=NOW + timedelta(minutes=30))
     stark = w.app("Stark Industries")
-    assert stark["Comment"] == "upload references" and stark["My action"] == "" and stark["Application status"] == "Action needed"  # FR-57b
+    assert stark["Comment"] == "upload references" and stark["My action"] == "In progress" and stark["Application status"] == "Action needed"  # FR-57b: In progress kept
 
 
 def test_suspicious_direct_emails_are_marked_and_need_action(tmp_path):

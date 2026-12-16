@@ -1,7 +1,7 @@
 """PRD FR-57b (2026-12-09): one model for both tabs, on a sheet upgraded with the Email status column.
 
 My action is blank by default and only ever cleared by the agent; Done/Ignore go to Applied, Replied or Ignored;
-any new message reopens a row (Action needed, green, blank). All data here is invented."""
+any new message reopens a row (Action needed, green; Done/Ignore cleared, In progress kept). All data here is invented."""
 
 from datetime import timedelta
 from typing import Any
@@ -167,12 +167,33 @@ def test_done_or_ignore_plus_a_new_message_in_the_same_run_ends_action_needed(tm
     assert (acme["Application status"], acme["My action"]) == ("Action needed", "")
 
 
-def test_a_new_message_clears_in_progress(tmp_path):
+def test_a_new_message_keeps_in_progress_on_direct(tmp_path):
     t = "aa000000000d0050"
     m = msg(PRIYA, "aa000000000d0051", 46, thread_id=t)
-    w = world(tmp_path, directs=[direct("r-000001", "A", "Action needed", "In progress")], mailbox=[m], threads={"r-000001": t})
-    w.run({m["gmail_id"]: {"kind": "direct", "comment": "new date"}})
-    assert w.direct()[0]["My action"] == "" and w.direct()[0][EMAIL_STATUS] == "Action needed"
+    w = world(tmp_path, directs=[direct("r-000001", "A", "Replied", "In progress")], mailbox=[m], threads={"r-000001": t})
+    out = w.run({m["gmail_id"]: {"kind": "direct", "comment": "new date"}})
+    assert (w.direct()[0][EMAIL_STATUS], w.direct()[0]["My action"], w.direct()[0]["Comment"]) == ("Action needed", "In progress", "new date")
+    assert [r.row_id for r in R.reminding_rows(out.rows, out.jobs)] == ["r-000001"]  # the 16:00 check keeps reminding
+
+
+def test_a_new_message_keeps_in_progress_on_applications(tmp_path):
+    m = ask("Acme", "aa000000000a0009")
+    w = world(tmp_path, apps=[app("r-000001", "Acme", "Applied", "In progress")], mailbox=[m])
+    out = w.run({m["gmail_id"]: {"kind": "action_request", "company": "Acme", "job_title": "Analyst", "comment": "complete an assessment"}})
+    row = by(w, Tab.applications, "Company")["Acme"]
+    assert (row["Application status"], row["My action"], row["Comment"]) == ("Action needed", "In progress", "complete an assessment")
+    assert [r.row_id for r in R.reminding_rows(out.rows, out.jobs)] == ["r-000001"]
+    assert not any(col == "My action" for col, _ in w.sheets.written)  # nothing written to My action
+
+
+def test_a_new_message_clears_only_done_and_ignore_before_the_upgrade(tmp_path):
+    """Without the Email status column, start() leaves Direct Done/Ignore; a new message still clears them, never In progress."""
+    t1, t2, t3 = "aa000000000d0070", "aa000000000d0072", "aa000000000d0074"
+    mails = [msg(PRIYA, "aa000000000d0071", 46, thread_id=t1), msg(PRIYA, "aa000000000d0073", 47, thread_id=t2), msg(PRIYA, "aa000000000d0075", 48, thread_id=t3)]
+    w = world(tmp_path, directs=[direct("r-000001", "A", "", "Done"), direct("r-000002", "B", "", "Ignore"), direct("r-000003", "C", "", "In progress")],
+              mailbox=mails, threads={"r-000001": t1, "r-000002": t2, "r-000003": t3}, direct_header=list(HEADERS[Tab.direct]))  # fmt: skip
+    w.run({m["gmail_id"]: {"kind": "direct", "comment": "x"} for m in mails})
+    assert {r["Sender name"]: r["My action"] for r in w.direct()} == {"A": "", "B": "", "C": "In progress"}
 
 
 # --- Existing rows: the first run after the upgrade -------------------------------------------------------------
