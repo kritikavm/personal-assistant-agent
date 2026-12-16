@@ -442,6 +442,7 @@ I apply for many jobs. Confirmations, rejections, requests for more details and 
   - Comment: short, e.g. "pre-screening", "more details requested", or the rejection reason from the email ("not stated" if none).
   - A new row only when an `application` email arrives (date applied = the email's date). Job alerts and recommendation emails never create a row.
 - **FR-54 Matching.** An update matches a row by company + job title, and job ID when both have one. Code compares normalized text (case, punctuation, spacing, "Inc", "LLC", "Ltd" and similar removed). Two applications to the same company and title with no job ID can merge into one row (accepted). Unmatched updates: Q7.
+- **FR-54a Application confirmations always go to Applications (added 2026-12-16, my decision).** When Claude reads an email as an application confirmation but the job title is missing or doesn't use the email's wording, code keeps the result with **Job title blank** (company, date applied, Email subject filled as usual) and adds the Applications row, instead of a "check: not understood" row on Direct emails. Other problems in the same result (e.g. no company) still make it not understood. A blank-title confirmation merges with an existing row of the same company whose job title is blank (and the same job ID when both have one), so a second confirmation doesn't add a duplicate. The count `untitled` is logged.
 - **FR-55 What changes a row.** Only three things: a **rejection** (status Rejected, comment = reason or "not stated"), a **closure** (status Closed), or an **action request** (status Action needed, comment = what is asked, My action = To do). Nothing changes when there is no reply. Rejected and Closed are final (Q8).
 - **FR-56 Tab 2, Direct emails.** Columns: **Sender name**, **Subject**, **Date received**, **Comment** (e.g. "job opportunity", "asking for resume"), **My action**, **Row ID** (hidden). Not LinkedIn message notifications.
   - A mass recruiter blast or a likely scam: comment **"suspicious"**, no reminder, My action left blank.
@@ -474,8 +475,9 @@ I apply for many jobs. Confirmations, rejections, requests for more details and 
 
 ### 13.8 Brief, plan and failures
 
-- **FR-61 Brief and plan** (Q15): the brief gains a "Jobs" section (code-filled: new applications, rejections, closures, action items, direct emails, suspicious count). The plan notes gain a "Job actions" group after Schedule. Job items stay out of the plan title. The neutral notification is unchanged.
-  - **Not understood** (added 2026-11-30): an email whose result is still invalid after the one retry, or that Claude left out, is never dropped silently: code adds a Tab 2 row from its headers (sender, subject, date) with Comment "check: not understood" and My action To do, with no job reminders, and the brief lists it.
+- **FR-61 Brief and plan** (Q15): the brief gains a "Jobs" section (code-filled: new applications, rejections, closures, action items, direct emails, suspicious count). The plan notes gain a "Job actions" group after Schedule. *(Removed by FR-61a, 2026-12-16.)* Job items stay out of the plan title. The neutral notification is unchanged.
+  - **Not understood** (added 2026-11-30): an email whose result is still invalid after the one retry, or that Claude left out, is never dropped silently: code adds a Tab 2 row from its headers (sender, subject, date) with Comment "check: not understood" and My action To do, with no job reminders, and the brief lists it. *(Since FR-54a, 2026-12-16, an application confirmation with a missing or unmatched job title is not one of these: it gets an Applications row with the title blank.)*
+- **FR-61a No job lines in the plan reminder (added 2026-12-16, my decision).** The plan reminder has no "Job actions" group: no job or email rows in any reminder written by the daily run. Open job rows stay in the brief's Jobs section and on the sheet; the 16:00 job check still reminds each In progress row (FR-69, unchanged).
 - **FR-62 Failures.** Gmail unavailable, the sheet unavailable (deleted, trashed, no access) or the jobs session failing: no rows written and the window not moved; the run continues (tasks, calendar, Notes, brief) and ends `partial` with the reason in the brief and `doctor`. The agent never creates a replacement sheet on its own; `jobs setup --new` does, after I confirm.
 
 ### 13.9 Login
@@ -579,7 +581,7 @@ Fewer, more useful reminders: one morning plan with everything, one extra remind
 ### 14.6 Job reminders (replaces FR-58 and §13.12 Q9)
 
 - **FR-69 Only while In progress.** For both tabs (Direct emails, and Applications rows with status Action needed):
-  - My action **To do**: no reminders (listed in the plan's "Job actions" group and the brief, as today);
+  - My action **To do**: no reminders (listed in the plan's "Job actions" group and the brief, as today; *the plan group removed by FR-61a, 2026-12-16: the brief only*);
   - My action **In progress**: a **job check at 16:00** each day (plain code, reads the sheet only: no Gmail, no Claude) creates **one** reminder about a minute after the check (16:01, or 16:02 if the check starts a few seconds late) for each such row that isn't Done; titles as §13.12 Q9 ("Job: <company> - <comment>", "Reply: <sender name> - <comment>"), the deadline as due date if there is one;
   - **Done**, blank or any other value: no reminders.
   - If the sheet can't be read, no job reminders that day; the next day's check tries again. A check that starts late runs once, and is skipped once quiet hours have started.

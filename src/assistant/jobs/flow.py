@@ -171,7 +171,7 @@ async def run_jobs(
             "jobs", status=out.reason.value if out.reason else out.status, fetched=out.fetched, excluded=out.excluded, emails=out.emails,
             unsaved=out.fetched_text - out.emails, retries=out.retries, **({"error_code": out.failure} if out.failure else {}),
             sessions=out.sessions, rows_new=c.applications + c.direct + c.checks + c.reviews, rows_updated=c.rejections + c.closures + c.actions + c.direct_updates,
-            not_understood=c.not_understood, reverted=c.reverted, migrated=c.migrated, final_ignored=c.final_ignored, suspicious=c.suspicious,
+            not_understood=c.not_understood, reverted=c.reverted, migrated=c.migrated, untitled=c.untitled, final_ignored=c.final_ignored, suspicious=c.suspicious,
             job_reminders=len(out.reminders), assigned=0 if out.rows is None else out.rows.assigned, more=out.more, window_moved=out.window_moved,
         )
     return out

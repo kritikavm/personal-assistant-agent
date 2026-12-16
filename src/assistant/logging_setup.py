@@ -59,7 +59,7 @@ _FAILED_CHECK = r"[A-Za-z][A-Za-z0-9_]{0,63}(?::[A-Za-z0-9_.@, -]{1,256})?"  # "
 _LIST_FIELDS = {"fields": _FIELD_PATH, "field_paths": _FIELD_PATH, "failed_checks": _FAILED_CHECK}  # names, never values
 _INT_FIELDS = {"count", "duration_ms", "attempt", "step", "created", "updated", "deleted", "skipped", "kept", "forgotten", "missing", "unmarked", "duplicates", "dropped", "skipped_invalid", "lines", "new", "imported", "completed", "held", "fallback", "moved", "past",
                # M18 jobs step: counts only (S-30)
-               "fetched", "excluded", "emails", "sessions", "rows_new", "rows_updated", "not_understood", "final_ignored", "reverted", "migrated", "suspicious", "unknown_actions", "job_reminders", "assigned",
+               "fetched", "excluded", "emails", "sessions", "rows_new", "rows_updated", "not_understood", "final_ignored", "reverted", "migrated", "untitled", "suspicious", "unknown_actions", "job_reminders", "assigned",
                "months", "chunks", "left", "unsaved", "turns", "chars", "retries", "batch_emails"}  # M18 backfill (step 4); unsaved: fetched but not saved (2026-11-30)
 _BOOL_FIELDS = {"dry_run", "ok", "window_moved", "more"}
 _MAX_LIST = 50

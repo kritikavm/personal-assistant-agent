@@ -73,7 +73,7 @@ def job_held(record: ReminderRecord) -> bool:
 
 
 def job_action_lines(rows: Rows, jobs: JobsState, prefs: Preferences, now: datetime) -> list[str]:
-    """The plan's "Job actions" group (FR-61): each row that needs me (FR-57b: Action needed, My action blank or
+    """The brief's "Action needed: …" lines (FR-61; the plan's "Job actions" group is gone, FR-61a): each row that needs me (FR-57b: Action needed, My action blank or
     In progress), with its deadline if it has one."""
     tz = prefs.tz
     today = now.astimezone(tz).date()

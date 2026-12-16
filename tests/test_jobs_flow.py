@@ -95,7 +95,7 @@ def test_oldest_first_in_batches_of_twenty(base):
 
 def test_the_jobs_step_plans_no_job_reminders_but_lists_the_open_asks(base):
     """M19 (FR-69): the 10:00/16:00 job reminders are gone; blank rows get none, In progress rows get the 16:00 job
-    check (tests/test_reminder_check.py). The plan's "Job actions" group lists every open ask (FR-57b)."""
+    check (tests/test_reminder_check.py). The brief lists every open ask (FR-57b); the plan has no job lines (FR-61a)."""
     from assistant.jobs.rules import open_rows
 
     assert base.outcome.reminders == [] and reminding_rows(base.outcome.rows, base.outcome.jobs) == []
@@ -398,7 +398,7 @@ def test_a_left_out_email_becomes_a_review_row_from_its_headers(tmp_path):
 
 def test_a_result_still_invalid_after_the_retry_becomes_a_review_row(tmp_path):
     w = World(tmp_path, last_read=TWO_WEEKS)
-    results = {**BASE_RESULTS, 0: {"kind": "application", "company": "Acme Corp", "job_title": "Astronaut Pilot"}}  # title not in the email
+    results = {**BASE_RESULTS, 0: {"kind": "application", "company": "Initrode", "job_title": "Data Analyst"}}  # company not in the email
     out = w.run(results)
     (row,) = _review_rows(w)
     assert row["Sender name"] == "Acme Careers" and row["Subject"] == "Thank you for applying to Acme Corp"
@@ -546,7 +546,7 @@ def test_a_request_naming_only_a_previously_rejected_company_adds_a_row_to_check
     assert out.counts.checks == 1 and out.counts.final_ignored == 0 and ("check", check["Row ID"]) in out.events
     from assistant.jobs.rules import open_rows
 
-    assert any(r.row_id == check["Row ID"] for r in open_rows(out.rows, out.jobs))  # listed under Job actions
+    assert any(r.row_id == check["Row ID"] for r in open_rows(out.rows, out.jobs))  # listed in the brief
     from assistant.flows.daily_run import jobs_lines
 
     lines = jobs_lines(out, w.prefs, w.now)

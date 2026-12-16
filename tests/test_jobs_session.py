@@ -277,7 +277,7 @@ class Day:
                                        session=self.claude, clock=lambda: now, notes=self.sc.notes_client(), jobs=clients, jobs_scopes=self.scopes))  # fmt: skip
 
 
-def test_daily_run_with_jobs_fills_the_brief_plan_and_reminders(tmp_path):
+def test_daily_run_with_jobs_fills_the_brief_and_keeps_jobs_out_of_the_plan(tmp_path):
     day = Day(tmp_path)
     r = day.run()
     assert r.status is RunStatus.ok and r.jobs.status == "ok"
@@ -286,8 +286,9 @@ def test_daily_run_with_jobs_fills_the_brief_plan_and_reminders(tmp_path):
     assert "New application: Acme Corp - Data Analyst" in jobs and "Direct email: Priya Raman - asking for resume" in jobs
     assert "Action needed: Job: Umbrella - complete online assessment" in jobs and "Unknown action" not in jobs
     plan = next(p for p in r.plan.reminders if p.source_type is SourceType.plan)
-    assert "Job actions\n- Job: Umbrella - complete online assessment" in plan.notes
-    assert "Umbrella" not in plan.title and "Priya" not in plan.title  # never in the title
+    assert "Job actions" not in plan.notes  # FR-61a (2026-12-16): no job or email rows in the plan reminder
+    for word in ("Umbrella", "Priya", "Acme", "Job:"):
+        assert word not in plan.title and word not in plan.notes
     state = load_state(day.data)
     assert not [k for k in state.reminders if k.startswith("job:")]  # M19: the daily run writes no job reminders (FR-69)
     assert day.note.sent and not any(w in " ".join(day.note.sent[0]) for w in ("Acme", "Umbrella", "Priya", "job"))  # neutral (S-15)

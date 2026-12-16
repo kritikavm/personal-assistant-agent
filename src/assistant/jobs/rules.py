@@ -13,7 +13,7 @@ from enum import StrEnum
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
-from pydantic import StringConstraints, ValidationError
+from pydantic import StringConstraints, TypeAdapter, ValidationError
 
 from assistant.inbox import wording_problem
 from assistant.integrations.sheets import (
@@ -73,6 +73,9 @@ class JobKind(StrEnum):
 
 _OneLine = r"^[^\n\r]*$"
 Short = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160, pattern=_OneLine)]
+
+
+_TITLE = TypeAdapter(Short | None)
 
 
 class JobResult(_Strict):
@@ -147,6 +150,8 @@ def check_results(raw: Any, emails: dict[str, Email], row_refs: set[str], tz: Zo
         path = f"results[{i}]"
         if isinstance(item, dict) and item.get("kind") in (JobKind.direct.value, JobKind.not_relevant.value):
             item = {k: v for k, v in item.items() if k not in UNUSED_FOR_DIRECT}  # not used for these kinds: dropped, not checked
+        if isinstance(item, dict) and item.get("kind") == JobKind.application.value and "job_title" in item and not _valid_title(item["job_title"]):
+            item = {k: v for k, v in item.items() if k != "job_title"}  # FR-54a: an application keeps its row, title blank
         try:
             r = JobResult.model_validate(item)
         except ValidationError as e:
@@ -162,16 +167,24 @@ def check_results(raw: Any, emails: dict[str, Email], row_refs: set[str], tz: Zo
     return valid, problems
 
 
+def _valid_title(value: Any) -> bool:
+    try:
+        _TITLE.validate_python(value)
+    except ValidationError:
+        return False
+    return True
+
+
 def _result_problems(r: JobResult, emails: dict[str, Email], row_refs: set[str], seen: set[str], tz: ZoneInfo) -> list[tuple[str, str]] | Checked:
     if r.email_id not in emails:
         return [("email_id", "isn't in this batch")]
     if r.email_id in seen:
         return [("email_id", "has more than one result")]
     email, out = emails[r.email_id], []
+    if r.kind is JobKind.application and r.job_title and wording_problem(r.job_title, email.source):
+        r = r.model_copy(update={"job_title": None})  # FR-54a (2026-12-16): title blank, the row is still added
     if r.kind in (JobKind.application, JobKind.rejection, JobKind.closed, JobKind.action_request, JobKind.interview) and not r.company:
         out.append(("company", "is required for this kind"))
-    if r.kind is JobKind.application and not r.job_title:
-        out.append(("job_title", "is required for an application"))
     for name in ("company", "job_title"):
         value = getattr(r, name)
         if value and (problem := wording_problem(value, email.source)):
@@ -322,6 +335,7 @@ class Counts:
     checks: int = 0  # Q8, company only: a new row to check, the company has only Rejected or Closed rows
     not_relevant: int = 0
     not_understood: int = 0
+    untitled: int = 0  # FR-54a: an application row added with Job title blank (missing or not in the email's wording)
     reviews: int = 0  # review rows added for not-understood emails (Tab 2, Action needed, My action blank; 2026-11-30, FR-57b)
     reverted: int = 0  # FR-57a/b: Done → Applied or Replied, Ignore → Ignored, My action blank (2026-12-09)
     migrated: int = 0  # FR-57b: a Direct row's empty Email status set to Action needed (first run after the upgrade)
@@ -402,11 +416,12 @@ class Tracker:
         meta = self.jobs.rows[row.row_id]
         self.jobs.rows[row.row_id] = meta.model_copy(update={"action_since": None, "deadline": None})
 
-    def _matches(self, company: str, title: str | None, job_id: str | None) -> list[Row]:
+    def _matches(self, company: str, title: str | None, job_id: str | None, *, blank_title: bool = False) -> list[Row]:
+        """FR-54. `blank_title` (FR-54a, applications only): a missing title matches a row whose title is blank."""
         c, t, j = norm_company(company), norm_title(title), norm_job_id(job_id)
         found = []
         for row in self.rows.tab(Tab.applications):
-            if norm_company(row.get(COMPANY)) != c or not c or not t or norm_title(row.get(JOB_TITLE)) != t:
+            if norm_company(row.get(COMPANY)) != c or not c or (not t and not blank_title) or norm_title(row.get(JOB_TITLE)) != t:
                 continue
             row_j = norm_job_id(row.get(JOB_ID))
             if j and row_j and j != row_j:
@@ -485,8 +500,8 @@ class Tracker:
             self._update(email, checked)
 
     def _application(self, email: Email, r: JobResult) -> None:
-        if self._matches(r.company or "", r.job_title, r.job_id):
-            self.counts.duplicates += 1  # merged (FR-54), or already written before a crash
+        if self._matches(r.company or "", r.job_title, r.job_id, blank_title=True):
+            self.counts.duplicates += 1  # merged (FR-54, FR-54a), or already written before a crash
             return
         row = self._new_row(Tab.applications, {
             JOB_ID: cell_text(r.job_id), DATE_APPLIED: self._day(email).isoformat(), JOB_TITLE: cell_text(r.job_title),
@@ -494,6 +509,7 @@ class Tracker:
         })
         self._subject(row, email)
         self.counts.applications += 1
+        self.counts.untitled += not r.job_title
         self.events.append(("application", self.rows.rows[-1].row_id))
 
     def _interview(self, email: Email, c: Checked) -> None:
@@ -612,6 +628,6 @@ def reminding_rows(rows: Rows, jobs: JobsState) -> list[Row]:
 
 
 def open_rows(rows: Rows, jobs: JobsState) -> list[Row]:
-    """Rows that need me (FR-57b): an open ask with My action blank (normal) or In progress. For the plan's
-    "Job actions" group and the brief."""
+    """Rows that need me (FR-57b): an open ask with My action blank (normal) or In progress. For the brief
+    (the plan's "Job actions" group is gone, FR-61a)."""
     return [r for r in rows.rows if needs_action(r, jobs) and r.get(MY_ACTION).strip() in ("", IN_PROGRESS)]

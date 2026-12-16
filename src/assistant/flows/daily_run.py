@@ -688,8 +688,7 @@ async def inbox_run(
     jobs_out = await jobs_step(data_dir, prefs, now, dry_run=dry_run, clients=jobs, log=log, jobs_scopes=jobs_scopes)
     events = snap.calendar.events if snap.calendar.available else []
     calendar_ok, tasks_ok = snap.calendar.available, snap.tasks_error is None
-    job_lines = job_action_lines(jobs_out.rows, jobs_out.jobs, prefs, now) if jobs_out and jobs_out.rows is not None else []
-    plan = build_day_plan(prefs, events, snap.tasks, now, calendar_ok=calendar_ok, tasks_ok=tasks_ok, job_lines=job_lines, include_timed=False)  # M19
+    plan = build_day_plan(prefs, events, snap.tasks, now, calendar_ok=calendar_ok, tasks_ok=tasks_ok, include_timed=False)  # M19; no job lines (FR-61a)
     # M19 (FR-69): no job reminders from the daily run; the 16:00 job check sends them for In progress rows.
     if log:
         log.event("reminders_planned", count=len(plan.reminders), skipped=sum(plan.skipped_defaults.values()))

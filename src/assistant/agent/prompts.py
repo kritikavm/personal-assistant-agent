@@ -189,8 +189,9 @@ already set). My calendar covers it, so it gets no reminder.
 resume or details, or ask for an interview.
 - not_relevant: everything else: job alerts and "jobs you may like" lists, recommendations, newsletters, LinkedIn \
 message notifications ("Alex sent you a message"), receipts and other mail.
-4. company, job_title, job_id: exactly as the email writes them (job_id only if the email shows one). Required for \
-application (company and job_title), and company for rejection, closed, action_request and interview. For direct \
+4. company, job_title, job_id: exactly as the email writes them (job_id only if the email shows one; job_title only if \
+the email names the role, otherwise leave it out). company is required for application, rejection, closed, \
+action_request and interview. For direct \
 and not_relevant, leave company, job_title and job_id out.
 5. comment: at most 60 characters, one line. For a rejection, copy the reason's words from the email: you may leave words out to shorten it, \
 but don't add or change any word; if no reason is given, use "not stated". \

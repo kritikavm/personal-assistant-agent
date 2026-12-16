@@ -56,8 +56,7 @@ def test_a_good_application_passes():
     ({"email_id": "e-009", "kind": "not_relevant"}, "results[0].email_id"),
     ({"email_id": "e-001", "kind": "hired"}, "results[0].kind"),
     ({"email_id": "e-001", "kind": "application", "company": "Initrode", "job_title": "Data Analyst"}, "results[0].company"),
-    ({"email_id": "e-001", "kind": "application", "company": "Acme Corp", "job_title": "Chief Wizard"}, "results[0].job_title"),
-    ({"email_id": "e-001", "kind": "application", "company": "Acme Corp"}, "results[0].job_title"),
+    ({"email_id": "e-001", "kind": "action_request", "company": "Acme Corp", "job_title": "Chief Wizard"}, "results[0].job_title"),  # FR-54a: applications only
     ({"email_id": "e-001", "kind": "rejection"}, "results[0].company"),
     ({"email_id": "e-001", "kind": "application", "company": "Acme Corp", "job_title": "Data Analyst", "job_id": "REQ-9999"}, "results[0].job_id"),
     ({"email_id": "e-001", "kind": "direct", "comment": "line one\nline two"}, "results[0].comment"),
@@ -341,3 +340,16 @@ def test_company_title_and_job_id_are_dropped_for_direct_and_not_relevant(kind):
 def test_the_rejection_reason_check_stays_strict():
     valid, problems = check({"email_id": "e-001", "kind": "rejection", "company": "Acme Corp", "comment": "they chose someone else"})
     assert problems == [("results[0].comment", 'must be "not stated" or words from the email')] and valid == {}
+
+
+@pytest.mark.parametrize("title", [None, "Chief Wizard", "", "a" * 200, "two\nlines"])
+def test_an_application_with_a_missing_or_unmatched_title_keeps_its_row_title_blank(title):
+    """FR-54a (2026-12-16): the result stays valid with job_title none; no review row."""
+    item = {"email_id": "e-001", "kind": "application", "company": "Acme Corp"} | ({} if title is None else {"job_title": title})
+    valid, problems = check(item)
+    assert problems == [] and valid["e-001"].result.job_title is None and valid["e-001"].result.company == "Acme Corp"
+
+
+def test_an_untitled_application_with_another_problem_is_still_invalid():
+    valid, problems = check({"email_id": "e-001", "kind": "application", "company": "Initrode", "job_title": "Chief Wizard"})
+    assert valid == {} and "results[0].company" in {p for p, _ in problems}
