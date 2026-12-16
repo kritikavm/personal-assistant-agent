@@ -353,3 +353,9 @@ def test_an_application_with_a_missing_or_unmatched_title_keeps_its_row_title_bl
 def test_an_untitled_application_with_another_problem_is_still_invalid():
     valid, problems = check({"email_id": "e-001", "kind": "application", "company": "Initrode", "job_title": "Chief Wizard"})
     assert valid == {} and "results[0].company" in {p for p, _ in problems}
+
+
+def test_a_bad_title_on_another_kind_is_still_rejected():
+    """FR-54a drops a bad title for applications only."""
+    valid, problems = check({"email_id": "e-001", "kind": "action_request", "company": "Acme Corp", "job_title": ""})
+    assert valid == {} and "results[0].job_title" in {p for p, _ in problems}

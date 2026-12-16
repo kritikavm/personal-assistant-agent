@@ -272,3 +272,14 @@ def test_new_rows_never_carry_my_action():
         t._new_row(tab, {"Comment": "x", "My action": value})
     _, appends = t.changes()
     assert len(appends) == 2 and all("My action" not in a.values for a in appends)
+
+
+def test_untitled_confirmations_get_one_applications_row(tmp_path):
+    """FR-54a (2026-12-16): a confirmation with no job title gets an Applications row, title blank; a second one
+    from the same company merges; no review row on Direct emails."""
+    a, b = ask("Merge", "aa000000000a0021", 40), ask("Merge", "aa000000000a0022", 41)
+    w = world(tmp_path, mailbox=[a, b])
+    out = w.run({a["gmail_id"]: {"kind": "application", "company": "Merge"}, b["gmail_id"]: {"kind": "application", "company": "Merge", "job_title": "Chief Wizard"}})
+    rows = [r for r in w.apps() if r["Company"] == "Merge"]
+    assert len(rows) == 1 and rows[0]["Job title"] == "" and rows[0]["Application status"] == "Applied" and rows[0][EMAIL_SUBJECT] == "One more step"
+    assert out.counts.untitled == 1 and out.counts.duplicates == 1 and out.counts.not_understood == 0 and w.direct() == []
